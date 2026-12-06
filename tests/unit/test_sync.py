@@ -116,6 +116,47 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(git(v, "status", "--porcelain=v1", "--branch").split("\n")[0].startswith("## main"), True)
 
 
+class ReviewFixTests(unittest.TestCase):
+    def test_separate_pushurl_to_the_engine_is_refused(self):
+        v, remote = make()
+        git(v, "remote", "set-url", "--push", "origin", "https://github.com/someone/lifeplan-engine.git")
+        with self.assertRaises(sync.SyncError):
+            run(v)
+        self.assertEqual(git(remote, "branch", "--list"), "")
+
+    def test_already_staged_engine_changes_are_refused_before_commit(self):
+        v, remote = make()
+        open(os.path.join(v, "engine", "x.txt"), "w").write("changed")
+        git(v, "add", "engine/x.txt")
+        open(os.path.join(v, "notes.md"), "w").write("hello\n")
+        head = git(v, "rev-parse", "HEAD")
+        with self.assertRaises(sync.SyncError):
+            run(v)
+        self.assertEqual(git(v, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(remote, "branch", "--list"), "")
+
+    def test_checks_run_again_after_bringing_in_remote_commits(self):
+        v, remote = make()
+        run(v)
+        other = tempfile.mkdtemp(prefix="lp-other-")
+        subprocess.run(["git", "clone", "-q", "-b", "main", remote, other], check=True)
+        for k, val in (("user.email", "t@example.com"), ("user.name", "T2")):
+            git(other, "config", k, val)
+        open(os.path.join(other, "remote.md"), "w").write("r\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "remote")
+        git(other, "push", "-q", "origin", "HEAD:main")
+        open(os.path.join(v, "notes.md"), "w").write("local\n")
+        calls = []
+        orig = sync._checks
+        sync._checks = lambda vault, rc: calls.append(rc)
+        try:
+            sync.run(Vault(v), run_checks=True)
+        finally:
+            sync._checks = orig
+        self.assertEqual(len(calls), 2)
+
+
 class MigrationTests(unittest.TestCase):
     def test_m9_adds_sync_off_once_and_never_overwrites(self):
         from lp import migrations as M

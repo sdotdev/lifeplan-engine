@@ -54,13 +54,17 @@ def preflight(v):
     url = _out(root, "remote", "get-url", "origin", check=False)
     if not url:
         raise SyncError("no `origin` remote. Create a PRIVATE repo for the vault and run: git remote add origin <url>")
-    if "lifeplan-engine" in url.lower():
-        raise SyncError(f"origin ({url}) looks like the public engine repo. The vault must never be pushed there.")
+    # every URL a push can actually go to (a separate pushurl, or several), not just the fetch URL
+    urls = [url] + [u for u in _out(root, "remote", "get-url", "--push", "--all", "origin", check=False).splitlines() if u.strip()]
+    for u in urls:
+        if "lifeplan-engine" in u.lower():
+            raise SyncError(f"origin ({u}) looks like the public engine repo. The vault must never be pushed there.")
     eng = v.config.get("engine_path", "engine")
     eng_dir = os.path.join(root, eng if isinstance(eng, str) else "engine")
     if os.path.isdir(os.path.join(eng_dir, ".git")) or os.path.isfile(os.path.join(eng_dir, ".git")):
         eurl = _out(eng_dir, "remote", "get-url", "origin", check=False)
-        if eurl and eurl.rstrip("/").removesuffix(".git") == url.rstrip("/").removesuffix(".git"):
+        norm = lambda x: x.rstrip("/").removesuffix(".git")
+        if eurl and any(norm(eurl) == norm(u) for u in urls):
             raise SyncError("origin is the same repository as the engine's remote. Refusing.")
     return branch, url
 
@@ -85,6 +89,9 @@ def _stage(v):
     eng = v.config.get("engine_path", "engine")
     eng = eng if isinstance(eng, str) and eng else "engine"
     _git(root, "add", "-A", "--", ".", f":(exclude){eng}")
+    if _out(root, "diff", "--cached", "--name-only", "--", eng):
+        raise SyncError(f"changes under `{eng}/` are already staged (an engine update?). Commit that separately and deliberately, "
+                        f"or unstage it (git restore --staged {eng}); sync never commits the engine.")
     extra = [x for x in (v.config.get("dashboard", "Today.md"), v.config.get("upcoming", "Upcoming.md"))
              if isinstance(x, str) and x.lower() not in ("off", "false", "no") and not x.startswith("TODO")]
     for pat in dict.fromkeys(FORCE_ADD + tuple(extra)):
@@ -153,7 +160,8 @@ def run(v, dry_run=False, message=None, run_checks=True, push=True):
     else:
         print("nothing new to commit")
     if _rebase_if_behind(root, branch, f"refs/remotes/origin/{branch}"):
-        print("brought in newer remote commits first")
+        print("brought in newer remote commits first; checking the combined result")
+        _checks(v, run_checks)           # two valid plans can merge into an invalid one
     mb, sha = _mobile_commit(v, branch)
     if not push:
         print("pushing skipped (--no-push).")
