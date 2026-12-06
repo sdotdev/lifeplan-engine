@@ -387,12 +387,34 @@ def cmd_agenda(argv):
     return 0
 
 
+def cmd_upgrade(argv):
+    from . import migrations as M
+    ap = argparse.ArgumentParser(prog="upgrade", description="Migrate this vault to the engine's schema (run via `scripts/lifeplan update`).")
+    ap.add_argument("vault")
+    ap.add_argument("--check", action="store_true", help="show the plan; change nothing")
+    ap.add_argument("--rollback", nargs="?", const="", default=None, metavar="STAMP", help="undo an upgrade (default: the latest)")
+    ap.add_argument("--today", default=None)
+    a = ap.parse_args(argv)
+    try:
+        if a.rollback is not None:
+            stamp, restored, removed, kept = M.rollback(a.vault, a.rollback or None)
+            print(f"rolled back {stamp}: restored {len(restored)} file(s), removed {len(removed)} created file(s)")
+            for r in kept:
+                print(f"  kept {r} (you changed it since)")
+            print("The engine itself is not downgraded; if you want that, check out the previous engine commit.")
+            return 0
+        return M.run(a.vault, check=a.check, today=dt.date.fromisoformat(a.today) if a.today else None)
+    except M.UpgradeError as e:
+        print("upgrade: " + str(e))
+        return 2
+
+
 def cmd_guardrails(argv):
     from . import guardrails
     return guardrails.main(argv)
 
 
-COMMANDS = {"wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

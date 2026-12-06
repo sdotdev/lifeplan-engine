@@ -4,7 +4,7 @@
 
 | suite | result |
 |---|---|
-| unit tests | 205/205 passed |
+| unit tests | 225/225 passed |
 | scenarios | 25/25 passed (239 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
@@ -27,6 +27,7 @@
 | priorities, energy, duration ranges, `after`, pause, deadline scheduler with splitting, day overrides, past-midnight | **code** | `test_wave2.py` |
 | goals: parsing and errors, weekly target reserved as defended blocks around commitments, limits/windows/energy/priority, progress, capped carry-over, away-day scaling, shortfall reporting, milestone risk, ICS | **code** | `test_goals.py` |
 | rest and recovery: break-between-work, travel is not rest, downtime floor, evening stop, heavy day/week, crunch opt-out, proposals that never move anchors, goal interaction | **code** | `test_wellbeing.py` (incl. seeded fuzz) |
+| update/upgrade: old-format vault migrates additively, backup + rollback, idempotent, wrapper hash policy, changelog/migration contiguity | **code** | `test_update.py` |
 | undo and agenda commands | **code** | `test_wellbeing.py` |
 | input hardening: clear errors for profile/inbox/config/day fields, timezone refusal | **code** | `test_lint.py`, `test_recurrence.py` |
 | hard invariants hold under random events; protected invariants unchanged | **code** | `test_invariants.py` (seeded fuzz + `guardrails.lock` tripwire) |
@@ -41,7 +42,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 14
+- `builtins`: 15
 
 ## Scenarios
 
