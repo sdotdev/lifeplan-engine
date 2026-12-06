@@ -4,7 +4,7 @@ Checks: parseable lines, valid tier/status, start<end, no overlaps, sleep window
 preserved, no blocks outside waking hours, travel buffers present and big enough,
 anchors unmoved versus a previous version.
 """
-from .model import ACTIVE, STATUSES, TIERS, Day, Vault
+from .model import ACTIVE, STATUSES, TIERS, Day, Vault, resolve_locations
 from .util import fmt_time
 
 
@@ -65,21 +65,41 @@ def validate_day(day, profile, previous=None):
             err("overlap", f"'{a.title}' ({fmt_time(a.eff_start)}-{fmt_time(a.eff_end)}) overlaps "
                 f"'{b.title}' ({fmt_time(b.eff_start)}-{fmt_time(b.eff_end)})")
 
-    # travel buffers
-    prev_loc, prev_end = profile.home, wake
+    # blocked ranges (day-level `blocked:` / profile busy times) and `after` dependencies
+    for s_, e_, l_ in getattr(profile, "extra_busy", []):
+        for b in act:
+            if b.eff_start < e_ and b.eff_end > s_ and (b.tier != "ANCHOR" or b.location != l_):
+                err("blocked", f"'{b.title}' overlaps blocked time {fmt_time(s_)}-{fmt_time(e_)}")
+    by_title = {b.title: b for b in act}
     for b in act:
-        loc = b.location
-        if loc and loc != prev_loc:
-            need = profile.travel(prev_loc, loc)
-            gap = b.eff_start - prev_end
+        dep = b.extra.get("after")
+        if dep and dep in by_title and by_title[dep].eff_end > b.eff_start:
+            err("after-order", f"'{b.title}' must come after '{dep}' but starts before it ends")
+
+    # travel: every location change needs the trip out AND, at the end of the day, the trip home.
+    locs = resolve_locations(profile, act)
+    prev, prev_loc, prev_end, prev_rb = None, profile.home, wake, 0
+    for b in act:
+        loc = locs[id(b)]
+        gap = b.eff_start - prev_end
+        if loc != prev_loc:
+            need = max(profile.travel(prev_loc, loc, prev_end), prev_rb)
             if b.travel_buffer <= 0 and need > 0:
-                err("travel-missing", f"'{b.title}' is at '{loc}' after '{prev_loc}' but has no travel_buffer")
+                err("travel-missing", f"'{b.title}' is at '{loc}' after '{prev_loc}' but has no "
+                    f"travel_buffer (needs {need} min)")
             if gap < max(b.travel_buffer, need):
                 err("travel-gap", f"'{b.title}': {gap} min gap before it, needs "
                     f"{max(b.travel_buffer, need)} min travel ({prev_loc} -> {loc})")
-        if loc:
-            prev_loc = loc
-        prev_end = max(prev_end, b.eff_end)
+        elif prev is not None and gap < 0 and b.eff_start >= prev.eff_end:
+            err("buffer-after", f"'{b.title}' starts {-gap} min inside the {prev.buffer_after} min buffer "
+                f"after '{prev.title}'")
+        prev, prev_loc, prev_rb = b, loc, b.return_buffer
+        prev_end = max(prev_end, b.eff_end + b.buffer_after)
+    if prev is not None and prev_loc != profile.home:
+        need = max(profile.travel(prev_loc, profile.home, prev_end), prev_rb)
+        if profile.sleep - prev_end < need:
+            err("return-home", f"'{prev.title}' ends at '{prev_loc}' {fmt_time(prev_end)} but the trip home "
+                f"({need} min) does not fit before bedtime {fmt_time(profile.sleep % 1440)}")
 
     # anchors unmoved vs previous version
     if previous is not None:
@@ -113,7 +133,7 @@ def validate_vault(vault_path, dates=None, previous_path=None):
             h = v.latest_history(day.date)
             if h:
                 prev = Day.load(h)
-        out[f] = validate_day(day, v.profile, prev)
+        out[f] = validate_day(day, v.profile_for(day.date, day), prev)
     return out
 
 
@@ -135,7 +155,7 @@ def validate_commitments(vault_path, start=None, horizon=400):
         for c in v.commitments_on(d):
             applies[c.title] = applies.get(c.title, 0) + 1
         day = v.generate_day(d)
-        for i in validate_day(day, v.profile):
+        for i in validate_day(day, v.profile_for(d, day)):
             if i.level == "error":
                 seen.setdefault((i.code, i.msg), []).append(d)
         for c in v.commitments_on(d):

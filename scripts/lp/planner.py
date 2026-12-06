@@ -6,7 +6,7 @@ same invariants; this module is the reference implementation the tests exercise.
 import datetime as dt
 import re
 
-from .model import Block, InboxItem, Vault
+from .model import Block, InboxItem, Vault, resolve_locations
 from .util import DAY, fmt_time, parse_time, round_up
 
 AUTO_MAX_SHIFT = 30   # minutes; larger shifts need approval
@@ -48,38 +48,49 @@ class Result:
 
 
 # ---------------------------------------------------------------- placement
+def _item_loc(item):
+    """Items without a location key are portable ('any'); an explicit '' means home."""
+    return item["location"] if "location" in item else "any"
+
+
 def occupancy(profile, blocks):
-    """Sorted [(start, end, effective_location)] incl. a virtual 'at home until wake'."""
-    occ, last = [], profile.home
+    """Sorted [(start, end, effective_location, return_buffer)]. Includes 'at home until wake', 'home from
+    bedtime' (so the trip home must fit before sleep), blocked ranges and overnight carry-in. `end` includes
+    a block's buffer_after."""
     items = sorted((b for b in blocks if b.active and b.category != "sleep" and b.end > b.start),
                    key=lambda b: (b.eff_start, b.eff_end))
-    out = [(0, profile.wake, profile.home)]
+    locs = resolve_locations(profile, items)
+    out = [(0, profile.wake, profile.home, 0)]
     for b in items:
-        loc = b.location or last
-        last = loc
-        out.append((b.eff_start, b.eff_end, loc))
-    return out
+        out.append((b.eff_start, b.eff_end + b.buffer_after, locs[id(b)], b.return_buffer))
+    out.append((profile.sleep, profile.sleep + 1, profile.home, 0))
+    for s_, e_, l_ in profile.extra_busy:
+        out.append((s_, e_, l_ or profile.home, 0))
+    return sorted(out)
 
 
-def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP):
+def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP, rb=0):
+    """Earliest start >= lower with end <= upper that overlaps nothing and leaves enough travel time
+    both BEFORE it (from the previous block) and AFTER it (to the next block, or home before bed)."""
     t = round_up(max(lower, profile.wake), step)
     while t + dur <= upper:
         end = t + dur
         ok, pred, succ = True, None, None
-        for s, e, l in occ:
+        for s, e, l, r in occ:
             if s < end and e > t:
                 ok = False
                 break
             if e <= t and (pred is None or e >= pred[1]):
-                pred = (s, e, l)
+                pred = (s, e, l, r)
             if s >= end and (succ is None or s < succ[0]):
-                succ = (s, e, l)
+                succ = (s, e, l, r)
         if ok:
             pl = pred[2] if pred else profile.home
-            cl = loc or pl
-            if loc and pred and t - pred[1] < profile.travel(pl, loc):
+            raw = (loc or "")
+            cl = pl if raw.lower() in ("any", "*") else (raw or profile.home)
+            if pred and cl != pl and t - pred[1] < max(profile.travel(pl, cl, pred[1]), pred[3]):
                 ok = False
-            if ok and succ and succ[0] - end < profile.travel(cl, succ[2]):
+            if ok and succ and succ[2] != cl and succ[0] - end < max(profile.travel(cl, succ[2], end), rb):
                 ok = False
         if ok:
             return t
@@ -88,21 +99,23 @@ def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP):
 
 
 def fix_travel_buffers(profile, blocks, now=0):
-    """Set travel_buffer on non-anchor planned blocks from the profile."""
-    last = profile.home
-    for b in sorted((x for x in blocks if x.active and x.category != "sleep"),
-                    key=lambda b: (b.eff_start, b.eff_end)):
-        if b.location:
-            if b.tier != "ANCHOR" and b.status == "planned" and b.start >= now:
-                b.travel_buffer = profile.travel(last, b.location)
-            last = b.location
+    """Set travel_buffer (trip out) on non-anchor planned blocks from the profile's travel times."""
+    items = sorted((x for x in blocks if x.active and x.category != "sleep" and x.end > x.start),
+                   key=lambda b: (b.eff_start, b.eff_end))
+    locs = resolve_locations(profile, items)
+    last, last_end = profile.home, profile.wake
+    for b in items:
+        loc = locs[id(b)]
+        if b.tier != "ANCHOR" and b.status == "planned" and b.start >= now:
+            b.travel_buffer = profile.travel(last, loc, last_end) if loc != last else 0
+        last, last_end = loc, b.eff_end
 
 
 def _mk_block(item, start):
-    b = Block(start, start + item["duration"], item["title"], item.get("tier", "FLEXIBLE"), 0,
-              "planned", location=item.get("location", ""), category=item.get("category", ""),
-              **{"with": item.get("with", ""), "note": item.get("note", "")})
-    return b
+    extra = {k: item[k] for k in ("priority", "energy", "after", "return_buffer", "buffer_after") if item.get(k) not in (None, "")}
+    return Block(start, start + item["duration"], item["title"], item.get("tier", "FLEXIBLE"), 0, "planned",
+                 location=_item_loc(item), category=item.get("category", ""),
+                 **{"with": item.get("with", ""), "note": item.get("note", ""), **extra})
 
 
 class Solve:
@@ -133,7 +146,7 @@ def _place_flex(profile, blocks, flex, now, upper):
 def _candidates(profile, blocks, item, lower, upper):
     occ, out, t = occupancy(profile, blocks), [], lower
     while True:
-        s = find_slot(profile, occ, item["duration"], t, upper, item.get("location", ""))
+        s = find_slot(profile, occ, item["duration"], t, upper, _item_loc(item), rb=int(item.get("return_buffer", 0) or 0))
         if s is None:
             return out
         out.append(s)
@@ -232,9 +245,10 @@ def _dedupe(blocks, inactive):
 
 
 def anchor_conflicts(blocks, profile=None):
-    """Pairs of immovable active blocks that overlap (or leave too little travel time)."""
+    """Pairs of immovable active blocks that overlap or leave too little travel time between them."""
     fixed = sorted((b for b in blocks if b.active and (b.tier == "ANCHOR" or b.status == "done")),
                    key=lambda b: b.eff_start)
+    locs = resolve_locations(profile, fixed) if profile else {}
     out = []
     for i, a in enumerate(fixed):
         for b in fixed[i + 1:]:
@@ -242,10 +256,10 @@ def anchor_conflicts(blocks, profile=None):
                 out.append((a, b))
         if profile and i + 1 < len(fixed):
             nxt = fixed[i + 1]
-            if (a.location and nxt.location and a.tier == "ANCHOR" or nxt.tier == "ANCHOR") and \
-                    nxt.eff_start - a.eff_end < profile.travel(a.location, nxt.location) and \
-                    (a, nxt) not in out and nxt.eff_start >= a.eff_end:
-                out.append((a, nxt))
+            if (a.tier == "ANCHOR" or nxt.tier == "ANCHOR") and nxt.eff_start >= a.eff_end and (a, nxt) not in out:
+                la, ln = locs[id(a)], locs[id(nxt)]
+                if la != ln and nxt.eff_start - a.eff_end < max(profile.travel(la, ln, a.eff_end), a.return_buffer):
+                    out.append((a, nxt))
     return out
 
 
@@ -260,17 +274,18 @@ def spill(vault, work, items, after, due=None, horizon=HORIZON_DAYS):
         day = work.day(d)
         remaining = []
         for it in unplaced:
-            occ = occupancy(vault.profile, day.blocks)
-            up = vault.profile.sleep
+            prof_d = vault.profile_for(d, day)
+            occ = occupancy(prof_d, day.blocks)
+            up = prof_d.sleep
             if due and d == due[0] and due[1] is not None:
                 up = min(up, due[1])
-            t = find_slot(vault.profile, occ, it["duration"], vault.profile.wake + vault.profile.morning_buffer, up, it.get("location", ""))
+            t = find_slot(prof_d, occ, it["duration"], prof_d.wake + prof_d.morning_buffer, up, _item_loc(it))
             if t is None:
                 remaining.append(it)
                 continue
             b = _mk_block(it, t)
             day.blocks.append(b)
-            fix_travel_buffers(vault.profile, day.blocks, 0)
+            fix_travel_buffers(prof_d, day.blocks, 0)
             placed.append((it, d, t))
         unplaced = remaining
         if not unplaced:
@@ -341,7 +356,7 @@ def replan(vault, date, now, event):
     typ = event.get("type")
     res = Result()
     work = Work(vault)
-    prof = vault.profile
+    prof = vault.profile_for(date)
     day = work.day(date)
 
     if typ == "unclear":
@@ -458,7 +473,7 @@ def _gap_violation(profile, blocks, nb):
 
 
 def _finish_success(vault, work, res, date, now, day, sol, cause, spilled_new=()):
-    prof = vault.profile
+    prof = vault.profile_for(date)
     day.blocks = sol.blocks
     fix_travel_buffers(prof, day.blocks, now)
     for nb in sol.placed_new:
@@ -550,7 +565,7 @@ def _options_for_failure(vault, res, date, now, base_blocks, new_failed, old_fai
     base_blocks: today's blocks including facts already true (e.g. an overrun).
     new_failed: new items (dicts) that did not fit; old_failed: existing Blocks that did not.
     """
-    prof = vault.profile
+    prof = vault.profile_for(date)
     res.kind, res.fits, res.auto_apply = "plan", False, False
     names = [i["title"] for i in new_failed] + [b.title for b in old_failed]
     free = _free_minutes(prof, base_blocks, now)
@@ -702,7 +717,7 @@ def _options_for_failure(vault, res, date, now, base_blocks, new_failed, old_fai
 def _free_minutes(profile, blocks, now):
     occ = occupancy(profile, blocks)
     free, t = 0, max(now, profile.wake)
-    for s, e, _ in occ:
+    for s, e, _, _ in occ:
         if e <= t:
             continue
         if s > t:
@@ -714,7 +729,7 @@ def _free_minutes(profile, blocks, now):
 
 
 def _anchor_conflict_options(vault, work, res, date, now, b, conflicts, minutes):
-    prof = vault.profile
+    prof = vault.profile_for(date)
     res.kind, res.fits, res.auto_apply = "plan", False, False
     res.reasons = ["the overrun collides with another anchor, which I never move"]
     later = sorted({x.title for a, c in conflicts for x in (a, c) if x is not b})
@@ -752,7 +767,7 @@ def _anchor_conflict_options(vault, work, res, date, now, b, conflicts, minutes)
 
 # ---------------------------------------------------------------- fill / sick
 def _fill_window(vault, work, res, date, now, event):
-    prof = vault.profile
+    prof = vault.profile_for(date)
     day = work.day(date)
     cause = "free time"
     if event["type"] == "cancel":
@@ -774,7 +789,7 @@ def _fill_window(vault, work, res, date, now, event):
     items = sorted(vault.open_inbox(), key=lambda i: (i.due or "9999", i.duration))
     for it in items:
         d = {"title": it.title, "duration": it.duration, "category": it.category,
-             "tier": it.kv.get("tier", "FLEXIBLE"), "location": it.kv.get("location", ""), "with": it.kv.get("with", "")}
+             "tier": it.kv.get("tier", "FLEXIBLE"), "location": it.kv.get("location", "any"), "with": it.kv.get("with", "")}
         d = _adjusted_duration(vault, d)
         occ = occupancy(prof, day.blocks)
         t = find_slot(prof, occ, d["duration"], lo, hi, d["location"])
@@ -794,7 +809,7 @@ def _fill_window(vault, work, res, date, now, event):
 
 
 def _sick(vault, work, res, date, now, event):
-    prof = vault.profile
+    prof = vault.profile_for(date)
     start = parse_time(event["from"]) if event.get("from") else now
     ndays = int(event.get("days", 1))
     last = date + dt.timedelta(days=ndays - 1)
