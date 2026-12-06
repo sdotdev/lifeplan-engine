@@ -209,7 +209,28 @@ def cmd_replan(argv):
     return 0
 
 
-COMMANDS = {"validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+def cmd_schedule(argv):
+    ap = argparse.ArgumentParser(prog="schedule", description="Schedule the open inbox against deadlines (splits big items).")
+    ap.add_argument("vault")
+    ap.add_argument("--from", dest="start", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--horizon", type=int, default=planner.HORIZON_DAYS)
+    ap.add_argument("--apply", action="store_true")
+    a = ap.parse_args(argv)
+    start = dt.date.fromisoformat(a.start) if a.start else _today()
+    now = parse_time(a.now) if a.now else (_now() if start == _today() else 0)
+    v = Vault(a.vault)
+    res = planner.schedule_inbox(v, start, now, a.horizon)
+    print(res.summary)
+    for c in res.changes:
+        print("  *", c)
+    if a.apply and res.kind == "plan":
+        planner.apply_result(v, res)
+        print("applied")
+    return 0
+
+
+COMMANDS = {"schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

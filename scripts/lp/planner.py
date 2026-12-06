@@ -98,6 +98,37 @@ def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP, rb=0):
     return None
 
 
+def find_slot_item(profile, occ, item, lower, upper):
+    """find_slot for an inbox-style item: tries the full duration, then shrinks towards `min_duration`
+    (from `duration=45-90`). Sets item["duration"] to what was actually placed."""
+    rb = int(item.get("return_buffer", 0) or 0)
+    t = find_slot(profile, occ, item["duration"], lower, upper, _item_loc(item), rb=rb)
+    lo = item.get("min_duration")
+    if t is None and lo and lo < item["duration"]:
+        t = find_slot(profile, occ, lo, lower, upper, _item_loc(item), rb=rb)
+        if t is not None:
+            item["duration"] = lo
+            item["note"] = (item.get("note", "") + " shortened to fit").strip()
+    return t
+
+
+def _energy_penalty(profile, item, t):
+    """0 when an item's `energy` need matches the time of day, else 1 (used only to break ties)."""
+    need = item.get("energy")
+    if not need or need not in ("high", "low"):
+        return 0
+    wins = profile.energy_windows(need)
+    if not wins:
+        return 0
+    end = t + item["duration"]
+    return 0 if any(a <= t and end <= b for a, b in wins) else 1
+
+
+def _dep_end(blocks, title):
+    ends = [b.eff_end + b.buffer_after for b in blocks if b.active and b.title == title]
+    return max(ends) if ends else 0
+
+
 def fix_travel_buffers(profile, blocks, now=0):
     """Set travel_buffer (trip out) on non-anchor planned blocks from the profile's travel times."""
     items = sorted((x for x in blocks if x.active and x.category != "sleep" and x.end > x.start),
@@ -131,7 +162,10 @@ def _place_flex(profile, blocks, flex, now, upper):
     """Slide FLEXIBLE blocks later (never earlier) into the first slot that fits."""
     blocks, failed, moved = list(blocks), [], []
     for f in flex:
-        t = find_slot(profile, occupancy(profile, blocks), f.duration, max(f.start, now), upper, f.location)
+        dep = f.extra.get("after")
+        lower = max(f.start, now, _dep_end(blocks, dep) if dep else 0)
+        t = find_slot(profile, occupancy(profile, blocks), f.duration, lower, upper, f.location,
+                      rb=f.return_buffer)
         if t is None:
             failed.append(f)
             continue
@@ -171,7 +205,7 @@ def solve_day(profile, blocks, now, new_items=(), cut_extra=(), allow_cut=True):
     extra_cut = [b for b in flex_all if b.title in cut_titles]
     flex = [b for b in flex_all if b.title not in cut_titles]
     drops = sorted((b for b in blocks if movable(b) and b.tier == "DROPPABLE"), key=lambda b: b.start)
-    cut_order = sorted(drops, key=lambda b: -b.start)
+    cut_order = sorted(drops, key=lambda b: (-b.priority, -b.start))   # lowest priority first, then latest
     upper = profile.sleep
     frozen_active = [b for b in frozen if b.active]
 
@@ -190,14 +224,20 @@ def solve_day(profile, blocks, now, new_items=(), cut_extra=(), allow_cut=True):
             if item.get("start") is not None:
                 lower = max(item["start"], now)
             up = min(upper, item.get("latest_end", upper))
+            if item.get("after"):
+                lower = max(lower, _dep_end(fixed + chosen, item["after"]))
             cands = _candidates(profile, fixed + chosen, item, lower, up)
+            lo_d = item.get("min_duration")
+            if not cands and lo_d and lo_d < item["duration"]:
+                item = {**item, "duration": lo_d, "note": (item.get("note", "") + " shortened to fit").strip()}
+                cands = _candidates(profile, fixed + chosen, item, lower, up)
             if item.get("start") is not None:
                 cands = cands[:1]  # a requested time: take the nearest feasible slot
             best = None
             for t in cands:
                 nb = _mk_block(item, t)
                 _, failed, moved = _place_flex(profile, fixed + chosen + [nb], flex, now, upper)
-                cost = (len(failed), sum(abs(n.start - o.start) for o, n in moved), t)
+                cost = (len(failed), sum(abs(n.start - o.start) for o, n in moved), _energy_penalty(profile, item, t), t)
                 if best is None or cost < best[0]:
                     best = (cost, nb)
             if best is None:
@@ -279,7 +319,7 @@ def spill(vault, work, items, after, due=None, horizon=HORIZON_DAYS):
             up = prof_d.sleep
             if due and d == due[0] and due[1] is not None:
                 up = min(up, due[1])
-            t = find_slot(prof_d, occ, it["duration"], prof_d.wake + prof_d.morning_buffer, up, _item_loc(it))
+            t = find_slot_item(prof_d, occ, it, prof_d.wake + prof_d.morning_buffer, up)
             if t is None:
                 remaining.append(it)
                 continue
@@ -408,6 +448,27 @@ def replan(vault, date, now, event):
             if due and due[1] is not None:
                 item["latest_end"] = due[1]
             new_items = [item]
+    elif typ == "pause":
+        b = _find_block(day, event["block"])
+        if b is None:
+            return _clarify(res, f"I can't find a block like '{event['block']}' today. Which one?")
+        if not (b.start < now < b.end):
+            return _clarify(res, f"'{b.title}' is not running now ({fmt_time(b.start)}-{fmt_time(b.end)}), so there is nothing to pause. Did you mean something else?")
+        rest = b.end - now
+        if event.get("remaining"):
+            rest = int(event["remaining"])
+        b.extra["actual"] = f"{fmt_time(b.start)}-{fmt_time(now)}"
+        b.status = "done"
+        b.extra["note"] = "paused; rest rescheduled"
+        item = block_to_item(b)
+        item["title"] = b.title + " (rest)"
+        item["duration"] = rest
+        item["note"] = f"second part of '{b.title}'"
+        item["tier"] = b.tier if b.tier != "ANCHOR" else "FLEXIBLE"
+        item["earliest"] = now
+        new_items = [item]
+        cause = f"'{b.title}' paused at {fmt_time(now)} ({rest} min left)"
+        res.changes.append(f"{fmt_time(now)} '{b.title}' paused after {now - b.start} min (recorded as done).")
     elif typ in ("free_time", "cancel"):
         return _fill_window(vault, work, res, date, now, event)
     elif typ == "sick":
@@ -788,11 +849,12 @@ def _fill_window(vault, work, res, date, now, event):
         cause = f"free time {fmt_time(lo)}-{fmt_time(hi)}"
     items = sorted(vault.open_inbox(), key=lambda i: (i.due or "9999", i.duration))
     for it in items:
-        d = {"title": it.title, "duration": it.duration, "category": it.category,
+        d = {"title": it.title, "duration": it.duration, "min_duration": it.min_duration, "category": it.category,
+             **{k: it.kv[k] for k in ("priority", "energy", "after", "return_buffer", "buffer_after") if k in it.kv},
              "tier": it.kv.get("tier", "FLEXIBLE"), "location": it.kv.get("location", "any"), "with": it.kv.get("with", "")}
         d = _adjusted_duration(vault, d)
         occ = occupancy(prof, day.blocks)
-        t = find_slot(prof, occ, d["duration"], lo, hi, d["location"])
+        t = find_slot_item(prof, occ, d, lo, hi)
         if t is None:
             continue
         nb = _mk_block(d, t)
@@ -891,6 +953,141 @@ def _rollover(vault, work, res, date, now):
     res.summary = ("Shutdown: " + (f"carry over {len(carry)} unfinished block(s) " if carry else "") +
                    (f"and skip {len(res.dropped)} droppable " if res.dropped else "") +
                    ". Needs your OK. Reply 'ok' to apply." + (" " + " ".join(res.attention) if res.attention else ""))
+    return res
+
+
+# ---------------------------------------------------------------- schedule the inbox against deadlines
+def schedule_inbox(vault, start, now=0, horizon=HORIZON_DAYS):
+    """Place every open inbox item on the days from `start`, earliest deadline first (then priority).
+    An item goes whole on the first day it fits; if no single day has room it is split into chunks of at
+    least `min_chunk` minutes (default 30) over several days. `after=<title>` items start after that item
+    ends. Anything that cannot be placed before its `due` stays in the inbox and is flagged as at risk.
+    Returns a Result (always a proposal: it adds blocks to several days)."""
+    res = Result()
+    work = Work(vault)
+    items = sorted(vault.open_inbox(), key=lambda i: (i.due or "9999", i.priority, i.duration))
+    ordered, seen = [], set()
+    titles = {i.title for i in items}
+    def visit(it):
+        if it.title in seen:
+            return
+        seen.add(it.title)
+        dep = it.kv.get("after")
+        for o in items:
+            if dep and o.title == dep:
+                visit(o)
+        ordered.append(it)
+    for it in items:
+        visit(it)
+    finished = {}     # title -> (date, end minute) of the last part placed
+    for it in ordered:
+        due = _parse_due(it.due)
+        dep = it.kv.get("after")
+        first_day = start
+        dep_end = 0
+        if dep and dep in finished:
+            first_day, dep_end = finished[dep]
+        elif dep and dep in titles:
+            res.attention.append(f"'{it.title}' waits for '{dep}', which could not be scheduled.")
+            continue
+        last_day = min(due[0], start + dt.timedelta(days=horizon)) if due else start + dt.timedelta(days=horizon)
+        item = {"title": it.title, "duration": it.duration, "min_duration": it.min_duration, "category": it.category,
+                "tier": it.kv.get("tier", "FLEXIBLE"), "location": it.kv.get("location", "any"), "with": it.kv.get("with", ""),
+                **{k: it.kv[k] for k in ("priority", "energy", "return_buffer", "buffer_after") if k in it.kv}}
+        item = _adjusted_duration(vault, item)
+        try:
+            chunk_min = max(15, int(it.kv.get("min_chunk", 30)))
+        except ValueError:
+            chunk_min = 30
+
+        def day_range():
+            d = first_day
+            while d <= last_day:
+                yield d
+                d += dt.timedelta(days=1)
+
+        def bounds(d, prof_d):
+            lo = prof_d.wake + prof_d.morning_buffer
+            if d == start:
+                lo = max(lo, now)
+            if d == first_day and dep_end:
+                lo = max(lo, dep_end)
+            up = prof_d.sleep
+            if due and d == due[0] and due[1] is not None:
+                up = min(up, due[1])
+            return lo, up
+
+        placed_whole = None
+        for d in day_range():
+            day = work.day(d)
+            prof_d = vault.profile_for(d, day)
+            lo, up = bounds(d, prof_d)
+            trial = dict(item)
+            t = find_slot_item(prof_d, occupancy(prof_d, day.blocks), trial, lo, up)
+            if t is not None:
+                day.blocks.append(_mk_block(trial, t))
+                fix_travel_buffers(prof_d, day.blocks, 0)
+                placed_whole = (d, t + trial["duration"])
+                res.scheduled.append((it.title, d))
+                res.changes.append(f"Scheduled '{it.title}' on {d.isoformat()} {fmt_time(t)}-{fmt_time(t + trial['duration'])}.")
+                break
+        if placed_whole:
+            finished[it.title] = placed_whole
+            res.inbox_done.append(it.title)
+            continue
+        # split into chunks
+        remaining, part, parts = item["duration"], 1, []
+        for d in day_range():
+            day = work.day(d)
+            prof_d = vault.profile_for(d, day)
+            lo, up = bounds(d, prof_d)
+            while remaining >= chunk_min:
+                size = remaining
+                t = None
+                while size >= chunk_min:
+                    t = find_slot(prof_d, occupancy(prof_d, day.blocks), size, lo, up, _item_loc(item))
+                    if t is not None:
+                        break
+                    size -= 15
+                if t is None:
+                    break
+                it2 = dict(item, title=f"{it.title} (part {part})", duration=size)
+                day.blocks.append(_mk_block(it2, t))
+                fix_travel_buffers(prof_d, day.blocks, 0)
+                parts.append((d, t, size))
+                remaining -= size
+                part += 1
+                lo = t + size          # at most one chunk per slot search; the next can follow later that day
+                if remaining < chunk_min:
+                    break
+            if remaining <= 0 or remaining < chunk_min and parts:
+                break
+        if parts and remaining < chunk_min:
+            # tidy: if only one part was needed, drop the numbering is unnecessary; keep as placed
+            finished[it.title] = (parts[-1][0], parts[-1][1] + parts[-1][2])
+            res.inbox_done.append(it.title)
+            for d, t, size in parts:
+                res.scheduled.append((it.title, d))
+                res.changes.append(f"Scheduled part of '{it.title}' on {d.isoformat()} {fmt_time(t)}-{fmt_time(t + size)}.")
+            if remaining > 0:
+                res.attention.append(f"'{it.title}': {remaining} min short (too small to schedule as its own chunk).")
+        else:
+            # undo partial placements of this item
+            for d, t, size in parts:
+                day = work.day(d)
+                day.blocks = [b for b in day.blocks if not (b.title.startswith(f"{it.title} (part") and b.start == t)]
+            when = f" before {it.due}" if it.due else ""
+            res.attention.append(f"At risk: '{it.title}' ({item['duration']} min) does not fit{when}. It stays in the inbox.")
+    if not res.changes:
+        res.kind, res.auto_apply = "nochange", True
+        res.summary = "Nothing to schedule." + ((" " + " ".join(res.attention)) if res.attention else "")
+        return res
+    res.reasons = ["scheduling the inbox adds blocks on several days"]
+    res.days = {d: dy for d, dy in work.touched.items() if [b for b in dy.blocks] != [b for b in work.original(d).blocks]}
+    res.before = {d: work.original(d) for d in res.days}
+    res.auto_apply = False
+    res.summary = (f"Scheduled {len(res.inbox_done)} inbox item(s) across {len(res.days)} day(s). " +
+                   ("; ".join(res.attention) + " " if res.attention else "") + "Needs your OK. Reply 'ok' to apply.")
     return res
 
 

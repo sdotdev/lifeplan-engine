@@ -415,9 +415,23 @@ class InboxItem:
     @property
     def duration(self):
         try:
-            return int(self.kv.get("duration", 30))
+            return parse_duration(self.kv.get("duration", 30))[1]
         except ValueError:
             return 30
+
+    @property
+    def min_duration(self):
+        try:
+            return parse_duration(self.kv.get("duration", 30))[0]
+        except ValueError:
+            return 30
+
+    @property
+    def priority(self):
+        try:
+            return int(self.kv.get("priority", 3))
+        except ValueError:
+            return 3
 
     @property
     def category(self):
