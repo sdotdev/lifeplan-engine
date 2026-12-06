@@ -1,0 +1,13 @@
+---
+type: config
+engine_path: engine            # where the engine lives relative to this vault
+quiet_hours_start: "22:30"     # no nudges between these times
+quiet_hours_end: "07:30"
+nudge_lead_minutes: 10         # "starting soon" lead time; also the .ics alarm
+overdue_grace_minutes: 10
+checkin_time: "20:00"          # earliest time an unanswered check-in is nudged
+notifier: none                 # none | command (see README: wiring a notifier)
+notifier_command: ""           # e.g. a script that sends stdin to your messaging agent
+---
+
+# Config
