@@ -115,7 +115,8 @@ def render(vault, date, now_minutes, today=None):
     prof = vault.profile_for(date, day)
     leaves = _leaves(day)
     live = date == today
-    lines = [f"# {date.strftime('%A %-d %B')}" + (f" · as of {fmt_time(now_minutes)}" if live else ""), ""]
+    heading = date.strftime("%A") + " " + str(date.day) + " " + date.strftime("%B")      # portable: no glibc-only strftime flags
+    lines = ["# " + heading + (f" · as of {fmt_time(now_minutes)}" if live else ""), ""]
 
     # now / next
     if not leaves:

@@ -157,3 +157,39 @@ class TodayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortabilityTests(unittest.TestCase):
+    """Regression: the no-leading-zero strftime flag is a glibc extension; on Windows strftime raises ValueError, so `today` crashed there."""
+
+    def test_no_platform_specific_strftime_directives_anywhere(self):
+        import re
+        root = os.path.join(HERE, "..", "..")
+        bad = []
+        for base in ("scripts", "tests"):
+            for dp, _, fns in os.walk(os.path.join(root, base)):
+                for fn in fns:
+                    if fn.endswith(".py") and fn != "test_calendar_view.py":
+                        text = open(os.path.join(dp, fn), encoding="utf-8").read()
+                        bad += [f"{fn}: {m}" for m in re.findall(r"%[-#][a-zA-Z]", text)]
+        self.assertEqual(bad, [])
+
+    def test_single_digit_day_heading(self):
+        root = fake_vault(note(date="2026-03-05"), date="2026-03-05")
+        out = T.render(Vault(root), dt.date(2026, 3, 5), 600)
+        self.assertTrue(out.startswith("# Thursday 5 March"), out[:40])
+
+    def test_output_survives_a_legacy_console_encoding(self):
+        root = fake_vault(note(*SCHOOL))
+        import sys
+        raw = io.BytesIO()
+        old = sys.stdout
+        sys.stdout = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        try:
+            rc = main(["today", root, "--date", str(D), "--now", "10:00"])
+            sys.stdout.flush()
+            data = raw.getvalue()
+        finally:
+            sys.stdout = old
+        self.assertEqual(rc, 0)
+        self.assertIn("Computer Science".encode(), data)

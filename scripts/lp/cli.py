@@ -469,6 +469,11 @@ COMMANDS = {"today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbei
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    for stream in (sys.stdout, sys.stderr):       # Windows consoles default to a legacy codepage; icons and arrows must not crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     if not argv or argv[0] not in COMMANDS:
         print("usage: lifeplan.py {" + "|".join(COMMANDS) + "} VAULT [options]")
         return 2
