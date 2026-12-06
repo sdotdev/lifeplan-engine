@@ -11,6 +11,11 @@ Fill in the placeholder below, then add your own lines. Full syntax and recipes:
 Examples (inside a fence, so they are not active):
 - Mon,Wed,Fri 09:00-10:30 | Lecture | location=Campus | travel=25
 - Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
+- Mon-Fri 08:30-15:30 | School | location=School | travel=20 | category=class
+  - 08:30-09:30 | Maths | category=class
+  - 09:30-09:45 | Break | category=break
+  - 09:45-11:30 | Physics | category=class
+  - 11:30-12:15 | Lunch | category=meal
 - Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
 - Tue 19:00-20:30 | Choir | weeks=odd
 - Thu 07:30-07:45 | Bins | every=2w | anchor=2026-03-05

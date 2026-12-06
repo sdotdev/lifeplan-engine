@@ -5,6 +5,17 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 6 - 2026-12-06 - Nested blocks and improvement proposals
+- **Blocks inside blocks.** Indent a line under a block (daily note) or under a fixed commitment (`commitments.md`) and it becomes a child:
+  a `School` block holding classes, breaks and lunch. The parent is what is planned, travelled to and protected; moving it moves its children;
+  each child has its own `status` (done/skipped). Breaks inside count as breaks for the recovery checks; children appear as calendar events.
+- **`scripts/lifeplan update` now proposes improvements** (nothing is changed until you approve ids with `update --improve --apply`):
+  - Detector `recurrence`: entries typed into several daily notes that one rule now expresses (weekly, nth weekday such as 1st and 3rd Sunday,
+    every N weeks, alternate weeks, monthly) become a single `commitments.md` line.
+  - Detector `container`: the same run of back-to-back blocks at one place on several days can become one block with children.
+  - `update --improve` lists them any time; `--dismiss ID` hides one; approved changes are backed up and rolled back if the vault validates worse.
+- Migration: none needed (existing notes stay valid).
+
 ## 5 - 2026-12-06 - Update command and versioning
 - `scripts/lifeplan update` (fetch the latest engine, migrate the vault non-destructively, report what changed and what needs you);
   `--check` previews, `--rollback` undoes the last upgrade. Backups go to `.lifeplan/backups/<timestamp>/`.

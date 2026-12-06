@@ -104,7 +104,7 @@ class UpgradeOldVaultTests(unittest.TestCase):
         self.assertNotIn("Lecture | tier=ANCHOR | travel_buffer=25 | status=planned | location=Campus | category=class | location=any", fut)
         self.assertIn("goals.md", a)
         self.assertIn("calendar_ics:", a["config.md"])
-        self.assertIn("schema_version: 5", a["config.md"])
+        self.assertIn(f"schema_version: {M.SCHEMA_VERSION}", a["config.md"])
         self.assertIn("# wellbeing: on", a["profile.md"])
         self.assertEqual(Vault(v).goals, [])        # placeholder goal is ignored
 

@@ -4,7 +4,7 @@ Checks: parseable lines, valid tier/status, start<end, no overlaps, sleep window
 preserved, no blocks outside waking hours, travel buffers present and big enough,
 anchors unmoved versus a previous version.
 """
-from .model import ACTIVE, STATUSES, TIERS, Day, Vault, resolve_locations
+from .model import ACTIVE, STATUSES, TIER_RANK, TIERS, Day, Vault, resolve_locations
 from .util import fmt_time, parse_time, parse_time_ranges
 
 
@@ -145,9 +145,46 @@ def validate_day(day, profile, previous=None):
             if (cb.end, cb.tier, cb.location) != (pb.end, pb.tier, pb.location):
                 err("anchor-moved", f"anchor '{pb.title}' changed (end/tier/location)")
     # PROTECTED:END
+    issues += validate_children(day)
     from .wellbeing import check_day as _wellbeing
     issues += _wellbeing(day, profile)       # warnings only; never errors
     return issues
+
+
+def validate_children(day):
+    """Blocks inside a block (classes and breaks inside a school day). The parent is what the rest of the engine
+    plans, travels to and protects; children only have to fit inside it, not overlap each other, and not be
+    stronger than the parent (an ANCHOR child inside a movable parent could be moved with it)."""
+    out = []
+    err = lambda c, m: out.append(Issue("error", c, m))
+    for p in day.blocks:
+        act = []
+        for c in p.children:
+            who = f"'{c.title}' inside '{p.title}'"
+            if c.tier not in TIERS:
+                err("tier", f"{who}: invalid tier {c.tier!r}")
+            elif TIER_RANK[c.tier] > TIER_RANK.get(p.tier, 0):
+                err("child-tier", f"{who}: a {c.tier} child cannot sit inside a {p.tier} block (it would move with its parent)")
+            if c.status not in STATUSES:
+                err("status", f"{who}: invalid status {c.status!r}")
+            if c.end <= c.start:
+                err("time", f"{who}: end {fmt_time(c.end)} is not after start {fmt_time(c.start)}")
+            elif c.start < p.start or c.end > p.end:
+                err("child-outside", f"{who} {fmt_time(c.start)}-{fmt_time(c.end)} is outside its parent "
+                    f"{fmt_time(p.start)}-{fmt_time(p.end)}")
+            for k in ("location", "return_buffer", "buffer_after", "actual"):
+                if k in c.extra:
+                    err("child-field", f"{who}: {k}= belongs on the parent (children share its place and travel)")
+            if c._has_travel:
+                err("child-field", f"{who}: travel_buffer= belongs on the parent (children share its place and travel)")
+            if c.active and c.end > c.start:
+                act.append(c)
+        act.sort(key=lambda c: (c.start, c.end))
+        for a, b in zip(act, act[1:]):
+            if b.start < a.end:
+                err("child-overlap", f"'{a.title}' ({fmt_time(a.start)}-{fmt_time(a.end)}) overlaps '{b.title}' "
+                    f"({fmt_time(b.start)}-{fmt_time(b.end)}) inside '{p.title}'")
+    return out
 
 
 def validate_vault(vault_path, dates=None, previous_path=None):

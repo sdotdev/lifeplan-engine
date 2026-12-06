@@ -1,6 +1,6 @@
 ---
 type: config
-schema_version: 5   # managed by `scripts/lifeplan update`; do not lower
+schema_version: 6   # managed by `scripts/lifeplan update`; do not lower
 engine_path: engine            # where the engine lives relative to this vault
 quiet_hours_start: "22:30"     # no nudges between these times
 quiet_hours_end: "07:30"

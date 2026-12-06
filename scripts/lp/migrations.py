@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -166,11 +166,17 @@ def _m5(c):
     return attention
 
 
+def _m6(c):
+    """Nesting and improvement proposals add no files: existing notes stay valid. (The stamp is written by plan().)"""
+    return []
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
     4: ("Rest and recovery", _m4),
     5: ("Update command and versioning", _m5),
+    6: ("Nested blocks and improvement proposals", _m6),
 }
 
 
@@ -306,6 +312,7 @@ def run(root, check=False, today=None, out=print):
     """Plan (and unless `check`, apply) the upgrade; run the validator and wellbeing check; print a short report. Returns 0/1."""
     cur, steps, c = plan(root, today)
     out(f"Vault schema v{cur}; engine supports v{SCHEMA_VERSION}.")
+    from . import improve as I
     news = changelog_since(cur)
     if not news:
         out("Already up to date: nothing new since your version.")
@@ -331,6 +338,7 @@ def run(root, check=False, today=None, out=print):
             out(f"  - (v{v}) {a}")
     if check:
         out("Nothing was changed (--check).")
+        _proposals(root, today, cur, out)
         return 0
     # checks on the upgraded vault
     from .validate import has_errors, validate_commitments, validate_vault
@@ -354,4 +362,13 @@ def run(root, check=False, today=None, out=print):
         out("Recovery warnings for today (just information):")
         for w in warns[:5]:
             out(f"  - {w.msg}")
+    _proposals(root, today, cur, out)
     return 1 if errs else 0
+
+
+def _proposals(root, today, cur, out):
+    from . import improve as I
+    try:
+        I.run(root, today, out=out, since=cur)
+    except Exception as e:      # proposals are a bonus: never let a detector break an upgrade
+        out(f"(could not scan for improvements: {e})")

@@ -186,6 +186,20 @@ Not reviewed in depth: the "Daily Planner" skill, Iantha, and the paid planners 
 - Alternatives rejected: auto-upgrade on every command (surprising writes), rewriting files from templates (loses personal data), semver (no benefit).
 - Honest limits: the update trusts the submodule remote; it does not merge your own edits into changed templates, only adds missing pieces.
 
+## Nested blocks (containers) and improvement proposals
+- **Containers are indentation**, one level: a child is the same block line indented under its parent. It stays plain markdown, diffs well, and old
+  engines simply ignore indented lines. Children are absolute times, so a note reads as written.
+- **The parent is the unit the engine reasons about.** The planner, travel, tiers and the protected validator see one block; children ride along
+  (they shift by how far the parent moved when the day is written, so no planner code had to learn about them). That keeps every existing invariant intact.
+  Children validate separately (inside parent, no overlap, no stronger tier, no place/travel of their own).
+- Recovery checks expand containers into leaves, so a Break/Lunch inside school splits a long run and counts as downtime.
+- Rejected: children with their own travel (a school day is one place), deeper nesting (no use case, large complexity), a second file format.
+- **Improvements are proposals.** The detectors fit a rule to hand-typed repeats: simplest rule that contradicts no existing note (up to a few exceptions,
+  written as `except=`), with enough support, ignoring old patterns and demo notes. Approved changes use the same backup as an upgrade and roll back
+  automatically if validation gets worse. Existing notes are never rewritten for a recurrence proposal (they would not be regenerated anyway).
+- Honest limits: the detectors are heuristics; they only see exact repeats (same title, time, place); a goal that was tracked by hand is not converted to `goals.md`; the
+  container detector only wraps same-tier runs at one place that repeat on 2+ future days; a child can be marked done/skipped by editing its `status=`.
+
 ## What was verified by what
 See `tests/REPORT.md`. Short version: all rules are verified through the code reference implementation. **No LLM was run**: the `claude` CLI in the build container was not signed in. `tests/run_scenarios_llm.py` is written for that but has never been executed, so treat it as untested.
 
