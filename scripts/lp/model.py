@@ -545,6 +545,11 @@ class Vault:
             for b in Day.load(self.day_path(prev)).blocks:
                 if b.active and b.eff_end > DAY:
                     busy.append((0, b.eff_end - DAY, b.location))
+        else:   # no note yet: an overnight commitment from the day before still occupies the small hours
+            for c in self.commitments_on(prev):
+                for s_, e_ in c.windows:
+                    if c.kind == "fixed" and e_ > DAY:
+                        busy.append((0, e_ - DAY, c.kv.get("location", "")))
         if wake is None and sleep is None and not busy:
             return self.profile
         return self.profile.derive(wake, sleep, busy)

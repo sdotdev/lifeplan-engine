@@ -33,8 +33,50 @@ Triggered by a real failure: a vault could not say "training on the 1st and 3rd 
 - **Habits** (`any` + `duration` + `window`) are generated as FLEXIBLE blocks into free time. Weekly quotas ("3x a week, any day") are not modelled; use preferred days.
 - **Lint** (`validate.py --commitments`) generates 400 days and reports syntax errors, unknown keys (typos like `frm=`), `unless` problems, rules that never apply, overlaps (with dates and an `unless` hint), travel gaps and out-of-hours blocks, each with example dates. Habits that find no slot are warnings.
 - **Unknown keys are errors**, not ignored, so a typo cannot silently drop a rule.
-- **Not modelled (yet)**: timezones/DST, blocks across midnight, "Nth weekday from the end other than last", weekly quotas, public-holiday calendars (use `off` lines), per-occurrence overrides other than `except` + a one-off `on=` line.
+- **Not modelled (yet)**: timezones/DST (out of scope), "Nth weekday from the end other than last", weekly quotas, public-holiday calendars (use `off` lines), per-occurrence overrides other than `except` + a one-off `on=` line.
 - **Safety net in the rules**: the skill is told never to work around a missing recurrence feature by hand-copying items into daily notes.
+
+## Return travel, locations and the "does everything work" upgrade
+Prompted by a real miss: the engine checked the trip *out* to a commitment but not the trip *home*, so a 20 minute
+drive back from training was never accounted for. Decisions:
+- **No `location` means at home** (`home_location`); `location=any` means portable (happens wherever you are, no travel); items the
+  planner creates default to `any`. Before, blocks without a location silently inherited the previous place, which hid trips.
+- **Both directions are enforced.** The validator now fails on a missing/too-short trip out *and* on `return-home` (the trip to
+  `home_location` must fit before bedtime after the last away block). The planner reserves that room when placing anything
+  (`occupancy` has a virtual "at home from bedtime" entry) and when sliding blocks, and keeps it through replans.
+- **`return_buffer`** (extra time before leaving a place: parking, changing) and **`buffer_after`** (free time kept after a block) are
+  per-block fields; both are honoured by the validator and the planner. A commitment's own `travel_buffer` stays a floor.
+- **Variable travel**: a pair may be `25/40` (off-peak/peak) with `peak_hours` in the profile; the time at departure decides.
+- **Travel never overlaps other blocks**; anchors keep (or grow) their `travel_buffer` when the block before them changes. Their time,
+  tier and location are never touched.
+- **Priorities** (1-5, default 3) decide which droppable is cut first and what the inbox scheduler places first; **energy** (`high`/`low`)
+  is a tie-breaker between equally disruptive slots; **`after=`** orders blocks/items; **duration ranges** `45-90` take the longest that fits;
+  **`prep=`** adds a prep block; **`pause`** records the done part and reschedules the rest; **`lifeplan.py schedule`** places the inbox against
+  deadlines and splits big items into chunks (`min_chunk`), flagging anything **at risk**.
+- **Day-level overrides** in a daily note's frontmatter: `wake`, `sleep`, `blocked`. Blocks can run past midnight (`22:00-25:00`) and then occupy
+  the next day's small hours; `sleep: "24:30"` allows a bedtime after midnight. All-day/multi-day events live in `## All day` and in the `.ics`.
+- **Hardening**: profile, inbox, config and daily-note fields are linted with sentences that say what to fix (`validate.py` runs it).
+- The fuzzer found real bugs, now fixed and pinned: an overrun running into an anchor or past bedtime (now recorded only up to it), a retroactive
+  overrun swallowing blocks that were due earlier (they become `skipped`), droppables overlapping each other, extending a block that had not
+  started (now simply longer), stale travel buffers on anchors.
+
+## Guardrails for letting an AI change the engine
+`AGENTS.md` is the procedure (failing test first, rules and code together, full suite, no personal data, bump the vault pin, record here). The
+hard invariants (anchors never move, sleep preserved, no overlap/travel, ask before big changes, frozen blocks frozen) are written in
+`skill/rules/replanning.md` and guarded by a tripwire: `guardrails.lock` holds hashes of that text, of the validator checks marked `PROTECTED`
+and of `AUTO_MAX_SHIFT`; a test fails if they change. `tests/unit/test_invariants.py` also fuzzes random events (seeded) and asserts every result
+satisfies the validator and the auto-apply boundary. Changing a protected piece needs the human's explicit yes, then `guardrails.py --accept` and a
+note here. Honest limit: this stops accidental weakening and makes deliberate weakening visible; it cannot stop a person from approving a bad change.
+
+## Out of scope (by design) and what to do instead
+- **Timezones / DST**: all times are local wall-clock. A `tz=` key is refused with an explanation. For a trip, add an all-day `mode=away` entry and write that
+  day's times where you will be. A real timezone model would touch every comparison and is not worth it for a personal planner.
+- **Other people's calendars / availability** (no sync, no free-busy): `with=` only controls the ask-before-changing boundary.
+- **Travel from live traffic**: travel times are static numbers (optionally off-peak/peak), not looked up.
+- **Whole-week optimisation**: one day at a time plus spill and the deadline scheduler; no global re-optimisation.
+- **Recurring tasks with completion-based schedules** ("every 2 weeks after I last did it"): use `every=2w` with an anchor date and re-anchor by hand.
+- **Events longer than 24 hours as a timed block**: use an all-day entry.
+- **Natural-language parsing**: the LLM's job; `interpret()` is only a regex fallback.
 
 ## Borrowed from other projects (reviewed from public pages and READMEs; no code copied)
 Reviewed: a closed-loop Obsidian planner write-up (scheduled Claude run + "DayWatch" file watcher), `obsidian-claude-pkm`, `work-buddy`.
@@ -61,15 +103,15 @@ See `tests/REPORT.md`. Short version: all rules are verified through the code re
 
 ## Known limitations
 - The replanner works on one day at a time plus spill to later days; it does not re-optimise a whole week.
-- Droppables are cut latest-first; there is no per-item priority.
-- Location carry-over for blocks without `location` is approximate (they inherit the previous located block's place).
+- Droppables are cut lowest-priority first, then latest first (priority is 1-5, default 3).
+- A block with no `location` is at home; use `location=any` for portable tasks (see the return-travel section).
 - `interpret()` is a handful of regexes; real language understanding is the LLM's job.
-- Midnight-crossing blocks are not supported; bedtime after midnight is capped at 24:00.
-- Recurring commitments cannot yet express exceptions (holidays) or biweekly patterns.
+- Past-midnight blocks work (`22:00-25:00`); a block cannot be longer than 24 hours.
+- Recurrence is rich (see above) but is not completion-based; timezones are out of scope (see above).
 
 ## Open questions for you
 1. Should meals ever be auto-dropped on an overload day, or stay protected as now?
 2. Is 30 minutes the right auto-apply limit, and should it differ by tier?
-3. Do you want a priority field so droppables are cut by importance, not just by lateness?
+3. Is priority 1-5 (default 3) the right granularity for droppables and the inbox?
 4. Should unanswered check-ins carry over to the next day, or expire?
 5. Which messaging agent will you wire the notifier to? That decides whether the nudge output format needs changing.

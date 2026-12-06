@@ -13,7 +13,8 @@ time-blocked in markdown files, re-plans automatically, and only asks when a dec
 skill/          SKILL.md + rules/*.md (vault model, replanning, check-ins, onboarding)
 templates/      profile, commitments, inbox, daily note, weekly review, stats, config
 scripts/        validate.py, ics_export.py, stats.py, nudges.py, leak-check, lifeplan.py (replan/checkin helpers)
-tests/          fake vaults, 20 scenarios, unit tests, runner, REPORT.md
+tests/          fake vaults, scenarios, unit tests, runner, REPORT.md
+AGENTS.md       how an AI agent may safely change the engine (procedure + hard invariants + tripwire)
 vault-example/  a realistic fictional week with one messy re-planned day (Wed 2026-03-11)
 ```
 
@@ -53,6 +54,10 @@ replaces another), closed periods (holidays), flexible habits, and travel time e
 - Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
 - Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
 ```
+Also: all-day/multi-day events (`allday ... mode=away`), `prep=`, `return_buffer=`, `buffer_after=`, past-midnight windows (`22:00-25:00`),
+variable travel (`25/40` with `peak_hours`), and per-day overrides in a daily note (`wake`, `sleep`, `blocked`). Travel is enforced **both ways**,
+including the trip home before bed. Inbox items take `priority`, `energy`, `after`, duration ranges and `min_chunk`;
+`lifeplan.py schedule` plans the inbox against deadlines. Timezones are out of scope (see `DECISIONS.md`).
 `validate.py VAULT --commitments` lints the file by generating the next 400 days. Syntax: `skill/rules/vault-model.md`.
 
 ## Scripts (all take a vault path)
@@ -64,7 +69,7 @@ replaces another), closed periods (holidays), flexible habits, and travel time e
 | `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
 | `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
-| `lifeplan.py generate\|replan\|checkin ...` | reference replanner and check-in picker (the rules as code). |
+| `lifeplan.py generate\|replan\|schedule\|checkin\|guardrails ...` | reference replanner, deadline scheduler, check-in picker, and the invariant tripwire check (the rules as code). |
 
 ## Proactive layer: the watcher and notifiers
 `scripts/watch.py VAULT` is a small standard-library watcher (idea borrowed from file-watcher planners: the filesystem is the API).
@@ -93,9 +98,13 @@ For calendar-native alerts use `ics_export.py` and subscribe to the file on your
 4. Never copy personal data here. `scripts/leak-check --profile <private>/profile.md` checks that nothing from your profile leaked; the pre-commit hook runs the pattern checks.
 
 ## Tests
-`python3 tests/run_all.py` runs unit tests, 20 scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
+`python3 tests/run_all.py` runs unit tests (including a seeded fuzzer that checks the hard invariants), the scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
 sick day, evening shutdown, two disruptions, impossible overload, the auto-apply boundary, vague input, ...), leak-check and the example vault, then
 rewrites [`tests/REPORT.md`](tests/REPORT.md) including which behaviours were verified by code versus an LLM.
+
+## Letting an AI change the engine
+See [AGENTS.md](AGENTS.md): failing test first, rules and code together, full suite green, no personal data, and a hash tripwire
+(`guardrails.lock`) so the hard invariants can only change with a human's explicit yes.
 
 ## License
 MIT. See [LICENSE](LICENSE).

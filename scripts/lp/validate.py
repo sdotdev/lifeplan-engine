@@ -80,6 +80,7 @@ def validate_day(day, profile, previous=None):
     act = [b for b in day.blocks if b.active and b.end > b.start and b.category != "sleep"]
     act.sort(key=lambda b: (b.eff_start, b.eff_end))
 
+    # PROTECTED:BEGIN validator invariants (waking hours/sleep, overlap, travel incl. trip home, anchors unmoved)
     # waking hours / sleep preserved
     for b in act:
         if b.eff_start < wake or b.eff_end > sleep:
@@ -143,6 +144,7 @@ def validate_day(day, profile, previous=None):
                 continue
             if (cb.end, cb.tier, cb.location) != (pb.end, pb.tier, pb.location):
                 err("anchor-moved", f"anchor '{pb.title}' changed (end/tier/location)")
+    # PROTECTED:END
     return issues
 
 

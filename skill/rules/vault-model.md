@@ -25,7 +25,13 @@ travel_minutes:               # symmetric pairs: A~B
   Home~Campus: 25
 energy_peak: [morning]
 meals: breakfast, lunch, dinner
+# optional
+energy_high: "09:00-12:00"      # when hard/deep work belongs (else derived from energy_peak)
+energy_low: "14:00-15:30"
+peak_hours: "07:30-09:30,16:30-18:30"   # rush hours: a travel pair can be `Home~Campus: 25/40` (off-peak/peak)
 ```
+After-midnight bedtimes are written past 24:00 (`sleep: "24:30"`). Times are always **local wall-clock time**: there are
+no timezones (see "Out of scope" in DECISIONS.md). A trip is an all-day `mode=away` entry; write that day's times where you are.
 Values starting with `TODO` mean "not filled in yet": use defaults and run onboarding.
 
 ## commitments.md
@@ -54,6 +60,14 @@ One recurring commitment per line. Only lines starting with `- ` count; prose, h
 - Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
 - Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
 ```
+### All-day and multi-day events
+`- allday | Conference | on=2026-03-14..2026-03-16 | mode=away` goes into each day's `## All day` section (and the `.ics` as an
+all-day event). `mode=away` also stops habits being placed on those days; `mode=info` (default) is only a label (a public holiday).
+Use `off` (below) to cancel recurring commitments for the same dates.
+### Prep, buffers, overnight
+`prep=30` adds a FLEXIBLE `Prep: <Title>` block right before the commitment. `buffer_after=10` keeps 10 minutes free after it.
+`return_buffer=15` is extra time needed before anything else at a different place (parking, changing). Windows may run past
+midnight: `Wed 22:00-25:00 | Night shift`; the small hours of the next day are then occupied.
 ### Travel
 `travel=10` means 10 minutes each way between `home_location` and the commitment's `location` (learned for the whole
 vault, unless `profile.md` lists that pair). A generated block's `travel_buffer` comes from `travel_buffer=`, else from the
@@ -78,11 +92,26 @@ errors, `unless` typos/loops, rules that never apply, overlaps (with the dates t
 
 ## inbox.md
 `- [ ] Title | duration=45 | category=errand | location=Shop | due=2026-03-12`
-Mark `[x]` when it has been placed on a day. Never delete lines.
+Mark `[x]` when it has been placed on a day. Never delete lines. Optional fields:
+| field | meaning |
+|---|---|
+| `duration` | minutes, or a range `45-90`: the longest that fits is used, never less than the low end |
+| `due` | `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`; scheduled before it, flagged **at risk** if it cannot be |
+| `priority` | 1 (most important) to 5; default 3. Decides what is cut first and what is scheduled first |
+| `energy` | `high` or `low`: placed in a matching window of the day when there is a choice |
+| `after` | title of an item that must finish first |
+| `min_chunk` | smallest piece (minutes, default 30) a big item may be split into across days |
+| `location` | where; **omitted = anywhere** (`any`); `location=` (empty) means at home |
+
+`python3 engine/scripts/lifeplan.py schedule VAULT [--from D] [--apply]` schedules the whole inbox against deadlines (it proposes first).
 
 ## daily note
 Frontmatter: `date`, `type: daily`, optional `sample: true` (demo data).
 Body sections the engine reads: `## Blocks`, `## Changes`, `## Check-in`.
+
+Frontmatter may also override the profile **for that day only**: `wake: "09:00"`, `sleep: "22:00"` (partial days, late
+nights) and `blocked: 13:00-17:00,19:00-20:00` (time you are unavailable; nothing is placed there).
+An optional `## All day` section lists all-day entries (`- Title | mode=away`).
 
 ### Block line (one per line, the only machine-parsed syntax)
 ```
@@ -94,7 +123,10 @@ Body sections the engine reads: `## Blocks`, `## Changes`, `## Check-in`.
 | `tier` | `ANCHOR`, `FLEXIBLE`, `DROPPABLE` |
 | `travel_buffer` | minutes of travel needed immediately before this block (0 if same place) |
 | `status` | `planned`, `done`, `skipped`, `moved` |
-| `location` | where; travel is needed when it differs from the previous located block (start of day: `home_location`) |
+| `location` | where. **No location = at home** (`home_location`). `location=any` = portable: happens wherever you already are, so it never needs travel. Travel is needed whenever the effective place changes, **and back home before bedtime** |
+| `priority` / `energy` | 1-5 (1 most important) / `high` or `low`; used for cutting and placing |
+| `after` | title of a block that must end before this one starts |
+| `return_buffer` / `buffer_after` | minutes needed before leaving for somewhere else / kept free right after this block |
 | `category` | free label used for stats (`class`, `study`, `gym`, `meal`, ...) |
 | `with` | other people involved (matters for the auto-apply boundary) |
 | `actual` | `HH:MM-HH:MM` what really happened (or the running overrun). Planned times never change when something overruns; `actual` records it. |
@@ -115,5 +147,5 @@ Body sections the engine reads: `## Blocks`, `## Changes`, `## Check-in`.
 1. Every block line parses; tier and status are valid; start < end.
 2. No two active (planned/done) blocks overlap, using `actual` when present.
 3. Nothing outside waking hours; the sleep window is always empty.
-4. A block at a different location than the previous located block has `travel_buffer > 0` and a gap before it of at least the travel time.
+4. Travel is complete in **both directions**: a block at a different place than the one before it has `travel_buffer > 0` and a gap of at least the travel time (and `return_buffer`); after the last block of the day the trip **home** must fit before bedtime (`return-home` error). `buffer_after` time is kept free; `after=` order is respected; blocked time is empty.
 5. ANCHOR blocks are unchanged (title, start, end, tier, location) compared with the previous version in `.lifeplan/history/` (or `--previous`).

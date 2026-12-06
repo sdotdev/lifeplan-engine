@@ -4,8 +4,8 @@
 
 | suite | result |
 |---|---|
-| unit tests | 101/101 passed |
-| scenarios | 24/24 passed (226 assertions) |
+| unit tests | 152/152 passed |
+| scenarios | 25/25 passed (239 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
 
@@ -23,6 +23,10 @@
 | evening shutdown carries unfinished blocks over (asks first) | **code** | scenario 20 |
 | recurrence: nth weekday, alternating weeks, every-N, dates, ranges, except, unless, off periods, windows, habits, travel | **code** | `tests/unit/test_recurrence.py`, scenarios 22-24 (22 is the training-vs-church Sundays case) |
 | commitments lint catches overlaps, typos, loops, never-applying rules | **code** | `test_recurrence.py` |
+| travel both ways incl. the trip home before bed; return_buffer, buffer_after, variable travel | **code** | `test_travel.py`, scenario 22 |
+| priorities, energy, duration ranges, `after`, pause, deadline scheduler with splitting, day overrides, past-midnight | **code** | `test_wave2.py` |
+| input hardening: clear errors for profile/inbox/config/day fields, timezone refusal | **code** | `test_lint.py`, `test_recurrence.py` |
+| hard invariants hold under random events; protected invariants unchanged | **code** | `test_invariants.py` (seeded fuzz + `guardrails.lock` tripwire) |
 | one check-in question per day | **code** | scenario 18, unit tests |
 | nudges and quiet hours | **code** | scenario 19, unit tests |
 | .ics output parses (CRLF, folding, escaping, alarms) | **code** | `test_ics.py` (own parser) |
@@ -34,7 +38,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 8
+- `builtins`: 12
 
 ## Scenarios
 
@@ -252,4 +256,13 @@ No daily note exists for Sunday 2026-03-01: the day is generated from commitment
 - _step 1 [09:30] "training is running 20 minutes over" -> 'Sunday training' ran 20 min long: no other blocks needed to move. Applied automatically._
 
 8/8 assertions
+
+### PASS 25-trip-home-is-enforced
+
+An evening seminar on campus ends 21:30 and the drive home is 25 min with bedtime at 23:00. A 75 min extra study session on campus (or a 'portable' one that happens wherever you are) would end at 22:45, so the trip home no longer fits before bed: it must not be placed there. A 60 min home task goes after the trip home (21:55). The validator also fails if the trip home is missing.
+
+- _step 1 [20:00] "I want to study at the campus library for 75 minutes after the seminar" -> 'Library study' does not fit today (90 min free between now and bedtime). What has to give: [1] Defer to a later day (recommended); [2] Do 60 min now, park the rest. Reply 1 or 2._
+- _step 2 [20:00] "I need to do 60 minutes of paperwork at home tonight" -> new item 'Paperwork': added item. Applied automatically._
+
+13/13 assertions
 

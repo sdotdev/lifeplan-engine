@@ -1,0 +1,20 @@
+{
+  "name": "25-trip-home-is-enforced",
+  "description": "An evening seminar on campus ends 21:30 and the drive home is 25 min with bedtime at 23:00. A 75 min extra study session on campus (or a 'portable' one that happens wherever you are) would end at 22:45, so the trip home no longer fits before bed: it must not be placed there. A 60 min home task goes after the trip home (21:55). The validator also fails if the trip home is missing.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "20:00",
+      "message": "I want to study at the campus library for 75 minutes after the seminar",
+      "event": {"type": "add", "title": "Library study", "duration": 75, "location": "Campus", "earliest": "21:30"},
+      "expect": {"kind": "plan", "auto_apply": false, "fits": false, "options": 2, "recommended_first": true}
+    },
+    {
+      "now": "20:00",
+      "message": "I need to do 60 minutes of paperwork at home tonight",
+      "event": {"type": "add", "title": "Paperwork", "duration": 60, "location": "", "earliest": "21:30"},
+      "expect": {"kind": "plan", "fits": true, "added": {"Paperwork": "21:55-22:55"}}
+    }
+  ]
+}

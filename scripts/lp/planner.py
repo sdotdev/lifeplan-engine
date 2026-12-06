@@ -9,7 +9,7 @@ import re
 from .model import Block, InboxItem, Vault, resolve_locations
 from .util import DAY, fmt_time, parse_time, round_up
 
-AUTO_MAX_SHIFT = 30   # minutes; larger shifts need approval
+AUTO_MAX_SHIFT = 30   # PROTECTED: minutes; larger shifts need approval
 HORIZON_DAYS = 7      # how far ahead blocks may be deferred
 STEP = 5              # placement granularity in minutes
 
@@ -54,18 +54,19 @@ def _item_loc(item):
 
 
 def occupancy(profile, blocks):
-    """Sorted [(start, end, effective_location, return_buffer)]. Includes 'at home until wake', 'home from
+    """Sorted [(start, end, effective_location, return_buffer, anchor_travel_floor)]. Includes 'at home until wake', 'home from
     bedtime' (so the trip home must fit before sleep), blocked ranges and overnight carry-in. `end` includes
     a block's buffer_after."""
     items = sorted((b for b in blocks if b.active and b.category != "sleep" and b.end > b.start),
                    key=lambda b: (b.eff_start, b.eff_end))
     locs = resolve_locations(profile, items)
-    out = [(0, profile.wake, profile.home, 0)]
+    out = [(0, profile.wake, profile.home, 0, 0)]
     for b in items:
-        out.append((b.eff_start, b.eff_end + b.buffer_after, locs[id(b)], b.return_buffer))
-    out.append((profile.sleep, profile.sleep + 1, profile.home, 0))
+        out.append((b.eff_start, b.eff_end + b.buffer_after, locs[id(b)], b.return_buffer,
+                    b.travel_buffer if b.tier == "ANCHOR" else 0))
+    out.append((profile.sleep, profile.sleep + 1, profile.home, 0, 0))
     for s_, e_, l_ in profile.extra_busy:
-        out.append((s_, e_, l_ or profile.home, 0))
+        out.append((s_, e_, l_ or profile.home, 0, 0))
     return sorted(out)
 
 
@@ -76,21 +77,21 @@ def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP, rb=0):
     while t + dur <= upper:
         end = t + dur
         ok, pred, succ = True, None, None
-        for s, e, l, r in occ:
+        for s, e, l, r, tb in occ:
             if s < end and e > t:
                 ok = False
                 break
             if e <= t and (pred is None or e >= pred[1]):
-                pred = (s, e, l, r)
+                pred = (s, e, l, r, tb)
             if s >= end and (succ is None or s < succ[0]):
-                succ = (s, e, l, r)
+                succ = (s, e, l, r, tb)
         if ok:
             pl = pred[2] if pred else profile.home
             raw = (loc or "")
             cl = pl if raw.lower() in ("any", "*") else (raw or profile.home)
             if pred and cl != pl and t - pred[1] < max(profile.travel(pl, cl, pred[1]), pred[3]):
                 ok = False
-            if ok and succ and succ[2] != cl and succ[0] - end < max(profile.travel(cl, succ[2], end), rb):
+            if ok and succ and succ[2] != cl and succ[0] - end < max(profile.travel(cl, succ[2], end), rb, succ[4]):
                 ok = False
         if ok:
             return t
@@ -137,8 +138,10 @@ def fix_travel_buffers(profile, blocks, now=0):
     last, last_end = profile.home, profile.wake
     for b in items:
         loc = locs[id(b)]
-        if b.tier != "ANCHOR" and b.status == "planned" and b.start >= now:
-            b.travel_buffer = profile.travel(last, loc, last_end) if loc != last else 0
+        if b.status == "planned":
+            need = profile.travel(last, loc, last_end) if loc != last else 0
+            # anchors keep (or grow) their buffer; their time, tier and location are never touched
+            b.travel_buffer = max(b.travel_buffer, need) if b.tier == "ANCHOR" else need
         last, last_end = loc, b.eff_end
 
 
@@ -216,7 +219,14 @@ def solve_day(profile, blocks, now, new_items=(), cut_extra=(), allow_cut=True):
         out = Solve()
         fixed, late = list(frozen_active), []
         for d in kept:
-            clash = any(d.start < f.eff_end and d.end > f.eff_start for f in frozen_active)
+            clash = any(d.start < f.eff_end and d.end > f.eff_start for f in frozen_active + [x for x in fixed if x.tier == "DROPPABLE"])
+            if not clash:       # too little travel time next to an earlier droppable also counts as a clash
+                for x in frozen_active + [y for y in fixed if y.tier == "DROPPABLE"]:
+                    if x.eff_end <= d.start:
+                        a_, b_ = x.location, d.location
+                        if a_ and b_ and "any" not in (a_.lower(), b_.lower()) and a_ != b_ \
+                                and d.start - x.eff_end < profile.travel(a_, b_, x.eff_end):
+                            clash = True
             (late if clash else fixed).append(d)
         chosen = []
         for item in new_items:
@@ -412,8 +422,25 @@ def replan(vault, date, now, event):
         if b is None:
             return _clarify(res, f"I can't find a block like '{event['block']}' today. Which one?")
         new_end = b.eff_end + int(event["minutes"])
-        b.extra["actual"] = f"{fmt_time(b.eff_start)}-{fmt_time(new_end)}"
+        unstarted = b.tier != "ANCHOR" and b.start > now and not b.actual
+        if b.tier != "ANCHOR" and not unstarted:
+            # a flexible block can never run into an anchor: the anchor wins, record the overrun up to it
+            walls = [a.eff_start for a in day.blocks if a is not b and a.active and a.tier == "ANCHOR"
+                     and a.eff_start >= b.eff_start and a.eff_start < new_end]
+            if walls and min(walls) < new_end:
+                new_end = max(b.eff_end, min(walls))
+                res.attention.append(f"'{b.title}' can't run past an anchor that starts at {fmt_time(new_end)}; "
+                                     "I recorded it as ending there. Tell me if you were actually late to it.")
+        if not unstarted and new_end > prof.sleep:
+            new_end = max(b.eff_end, prof.sleep)
+            res.attention.append(f"'{b.title}' can't run past bedtime ({fmt_time(prof.sleep)}); sleep is protected, "
+                                 "so I recorded it as ending then.")
+        if unstarted:
+            b.end = new_end            # not started yet: it is simply a longer block (movable like any other)
+        else:
+            b.extra["actual"] = f"{fmt_time(b.eff_start)}-{fmt_time(new_end)}"
         cause = f"'{b.title}' ran {event['minutes']} min long"
+        res.changes += _swallow(day, b, now, prof)
         if b.tier == "ANCHOR":
             conflicts = [(a, c) for a, c in anchor_conflicts(day.blocks, prof) if b in (a, c)]
             if conflicts:
@@ -778,7 +805,7 @@ def _options_for_failure(vault, res, date, now, base_blocks, new_failed, old_fai
 def _free_minutes(profile, blocks, now):
     occ = occupancy(profile, blocks)
     free, t = 0, max(now, profile.wake)
-    for s, e, _, _ in occ:
+    for s, e, _, _, _ in occ:
         if e <= t:
             continue
         if s > t:
@@ -787,6 +814,24 @@ def _free_minutes(profile, blocks, now):
     if profile.sleep > t:
         free += profile.sleep - t
     return free
+
+
+def _swallow(day, b, now, prof):
+    """Blocks that were already due to have started cannot move; an overrun of `b` swallows them (skipped),
+    including one that now starts too soon after `b` to get there."""
+    out = []
+    locs = resolve_locations(prof, [x for x in day.blocks if x.active])
+    for c in day.blocks:
+        if c is b or not c.active or c.status != "planned" or c.tier == "ANCHOR" or c.start >= now:
+            continue
+        hit = c.eff_start < b.eff_end and c.eff_end > b.eff_start
+        if not hit and c.eff_start >= b.eff_end and id(b) in locs and id(c) in locs and locs[id(b)] != locs[id(c)]:
+            hit = c.eff_start - b.eff_end - b.buffer_after < max(prof.travel(locs[id(b)], locs[id(c)], b.eff_end), b.return_buffer)
+        if hit:
+            c.status = "skipped"
+            c.extra["note"] = f"'{b.title}' ran over it"
+            out.append(f"{fmt_time(now)} '{c.title}' skipped: '{b.title}' ran over it.")
+    return out
 
 
 def _anchor_conflict_options(vault, work, res, date, now, b, conflicts, minutes):
@@ -806,7 +851,7 @@ def _anchor_conflict_options(vault, work, res, date, now, b, conflicts, minutes)
     d2 = w2.day(date)
     bb = _find_block(d2, b.title)
     bb.extra["actual"] = f"{fmt_time(bb.eff_start)}-{fmt_time(bb.eff_end + minutes)}"
-    changes = []
+    changes = _swallow(d2, bb, now, prof)
     for t in later:
         x = _find_block(d2, t)
         x.status = "skipped"

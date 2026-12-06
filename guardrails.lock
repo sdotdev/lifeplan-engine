@@ -1,0 +1,4 @@
+# Hashes of the hard invariants. Do not edit by hand; see scripts/lp/guardrails.py and AGENTS.md.
+constants 3ca5fbba7a54df58f102ef9fca9a78d870afa87122a233e97e08300a5c05fb9b
+invariants 21c9a761625b4dd514f02cd2cd8b97c1986e106a74a29d0cff11f96ceb9ec10c
+validator 1882241dd71de053f4f79987828b89cd7003413e1ba628245ffeac8f26286379

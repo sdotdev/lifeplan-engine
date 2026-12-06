@@ -18,7 +18,7 @@ Schedule keys (all must hold: they are ANDed):
   unless=Title[;Title]    does not apply on days when that commitment applies (so one replaces the other)
 
 Other keys: tier, location, travel (minutes each way, learned as Home~location), travel_buffer, category, with, note.
-All-day / multi-day: `- on=2026-03-14..2026-03-16 allday | Conference | mode=away` (mode=away also suppresses habits).
+All-day / multi-day: `- allday | Conference | on=2026-03-14..2026-03-16 | mode=away` (mode=away also suppresses habits).
 Habits: `- Mon,Wed,Fri any | Gym | duration=60 | window=16:00-20:00 | tier=FLEXIBLE` are placed in free time on the day.
 Closed periods: `- off 2026-12-20..2027-01-05 | Winter break | applies=Lecture;Seminar`  (omit applies= for everything).
 Lines inside ``` fences, headings and prose are ignored. A title starting with TODO is an unfilled placeholder.
@@ -32,7 +32,7 @@ WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 SCHEDULE_KEYS = {"nth", "weeks", "every", "anchor", "monthday", "on", "from", "until", "except", "unless"}
 KNOWN_KEYS = SCHEDULE_KEYS | {"tier", "location", "travel", "travel_buffer", "category", "with", "note",
                               "duration", "window", "status", "priority", "energy", "prep", "buffer_after",
-                              "tz", "mode", "after", "min_chunk"}
+                              "mode", "after", "min_chunk", "return_buffer"}
 WINDOW = r"\d{1,2}:\d{2}-\d{1,2}:\d{2}"
 LINE_RE = re.compile(rf"^- (?:(?P<days>[A-Za-z,\-]+)\s+)?(?P<wins>{WINDOW}(?:,{WINDOW})*|any|allday)\s+\|\s+(?P<rest>.*)$")
 OFF_RE = re.compile(r"^- off\s+(?P<dates>[\d\-.,]+)\s+\|\s+(?P<rest>.*)$")
@@ -265,6 +265,9 @@ def parse_commitments(text):
                 if "=" in s:
                     k, v = s.split("=", 1)
                     kv[k.strip()] = v.strip()
+            if "tz" in kv or "timezone" in kv:
+                raise RecurrenceError("timezones are not supported: write the time as it is on your wall clock where you "
+                                      "will be that day (put the trip in an `allday | ... | mode=away` entry)")
             unknown = sorted(set(kv) - KNOWN_KEYS)
             if unknown:
                 raise RecurrenceError(f"unknown key(s) {', '.join(unknown)} (typo? known: {', '.join(sorted(KNOWN_KEYS))})")

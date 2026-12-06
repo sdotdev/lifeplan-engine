@@ -237,7 +237,12 @@ def cmd_schedule(argv):
     return 0
 
 
-COMMANDS = {"schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+def cmd_guardrails(argv):
+    from . import guardrails
+    return guardrails.main(argv)
+
+
+COMMANDS = {"guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

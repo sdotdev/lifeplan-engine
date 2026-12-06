@@ -171,3 +171,57 @@ class RecurrenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComplexityTests(unittest.TestCase):
+    def gen(self, text, date):
+        v = vault(text)
+        return v, v.generate_day(date)
+
+    def test_multi_day_allday_event_and_away_suppresses_habits(self):
+        v, d = self.gen("- allday | Conference | on=2026-03-10..2026-03-12 | mode=away\n"
+                        "- Daily any | Gym | duration=60 | window=17:00-20:00 | tier=FLEXIBLE\n", D(2026, 3, 11))
+        self.assertEqual([t for t, _ in d.all_day()], ["Conference"])
+        self.assertFalse([b for b in d.blocks if b.title == "Gym"])
+        d2 = v.generate_day(D(2026, 3, 13))
+        self.assertTrue([b for b in d2.blocks if b.title == "Gym"])
+        self.assertEqual(d2.all_day(), [])
+
+    def test_prep_block_before_commitment(self):
+        v, d = self.gen("- Wed 14:00-15:00 | Exam | location=Campus | travel=20 | prep=30\n", D(2026, 3, 11))
+        prep = [b for b in d.blocks if b.title == "Prep: Exam"][0]
+        self.assertEqual((prep.start, prep.end), (13 * 60 + 30, 14 * 60))
+        self.assertEqual(sorted(x.title for x in d.blocks), ["Exam", "Prep: Exam"])
+
+    def test_return_buffer_and_buffer_after_carry_into_block(self):
+        v, d = self.gen("- Wed 17:00-18:00 | Training | location=Campus | travel=25 | return_buffer=40 | buffer_after=10\n", D(2026, 3, 11))
+        b = d.blocks[0]
+        self.assertEqual((b.return_buffer, b.buffer_after), (40, 10))
+
+    def test_overnight_window(self):
+        v, d = self.gen("- Wed 22:00-25:00 | Night shift | tier=ANCHOR\n", D(2026, 3, 11))
+        self.assertEqual(d.blocks[0].end, 25 * 60)
+        nxt = v.profile_for(D(2026, 3, 12))
+        self.assertTrue(any(s == 0 and e == 60 for s, e, _ in nxt.extra_busy), nxt.extra_busy)
+
+    def test_generated_days_validate_with_return_trip(self):
+        v = vault("- Sun 08:15-09:45 | Training | nth=1,3 | location=Gym | travel=10 | return_buffer=15\n"
+                  "- Sun 09:00-10:00 | Church | unless=Training | location=Campus | travel=15\n")
+        self.assertEqual([i for i in validate_commitments(v.root, D(2026, 3, 1), 60) if i.level == "error"], [])
+
+    def test_unknown_key_is_a_clear_error(self):
+        v = vault("- Wed 14:00-15:00 | Exam | locaton=Campus\n")
+        self.assertTrue(any("locaton" in m for _, m in v.commitment_errors))
+
+    def test_timezone_key_is_refused_with_explanation(self):
+        v = vault("- Wed 14:00-15:00 | Call | tz=Europe/Paris\n")
+        self.assertTrue(any("timezones are not supported" in m for _, m in v.commitment_errors))
+
+    def test_template_examples_all_parse(self):
+        import re
+        here = os.path.dirname(os.path.abspath(__file__))
+        t = open(os.path.join(here, "..", "..", "templates", "commitments.md")).read()
+        block = re.search(r"```\n(.*?)```", t, re.S).group(1)
+        c, o, errs = parse_commitments("\n".join(l for l in block.splitlines() if l.startswith("- ")))
+        self.assertEqual(errs, [])
+        self.assertGreaterEqual(len(c), 12)

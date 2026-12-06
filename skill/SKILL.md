@@ -13,6 +13,7 @@ use them without Claude-specific packaging. Read them in this order, then act:
 3. `rules/checkins.md` - the one-question-a-day check-in and the planned-vs-actual log
 4. `rules/onboarding.md` - interview flow when `profile.md` / `commitments.md` are empty or TODO
 5. `rules/routines.md` - morning plan, midday check, evening shutdown, and the proactive watcher
+6. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.

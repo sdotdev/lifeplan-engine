@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Three rules:
+Thanks for helping. **If you are an AI agent changing the engine, follow `AGENTS.md` (procedure + hard invariants).** Three rules:
 
 1. **No personal data, ever.** This repo is public. Use fictional names, `example.com` addresses, invented places.
    `scripts/leak-check` scans for emails, phone numbers, street addresses and (optionally) literal terms from a private

@@ -19,6 +19,10 @@ Examples (inside a fence, so they are not active):
 - Fri 16:00-17:00 | Month-end review | nth=-1
 - Mon,Thu any | Gym | duration=60 | window=17:00-20:00 | tier=FLEXIBLE
 - off 2026-12-20..2027-01-05 | Winter break | applies=Lecture
+- allday | Conference | on=2026-03-14..2026-03-16 | mode=away
+- Wed 14:00-15:00 | Exam | location=Campus | travel=25 | prep=30 | return_buffer=10
+- Wed 22:00-25:00 | Night shift | location=Work | travel=20
+- Fri 17:00-18:00 | Training | location=Gym | travel=10 | return_buffer=15 | buffer_after=10
 ```
 
 - Mon,Wed 09:00-10:00 | TODO title | tier=ANCHOR | location=TODO | travel=0 | category=TODO
