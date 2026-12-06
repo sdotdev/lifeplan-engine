@@ -8,7 +8,7 @@ PRODID = "-//lifeplan-engine//EN"
 
 
 def _esc(s):
-    return (str(s).replace("\\", "\\\\").replace(";", "\;").replace(",", "\\,")
+    return (str(s).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
             .replace("\n", "\\n"))
 
 
@@ -36,8 +36,21 @@ def _dt(date, minutes):
     return f"{d}T{minutes // 60:02d}{minutes % 60:02d}00"
 
 
-def day_events(day, lead=10, include_travel=True):
+def _all_day_events(day):
+    import datetime as dt
     lines = []
+    for title, kv in day.all_day():
+        uid = hashlib.sha1(f"{day.date}|allday|{title}".encode()).hexdigest()[:16] + "@lifeplan"
+        busy = kv.get("mode", "info") in ("away", "off", "busy")
+        lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{_dt(day.date, 0)}Z",
+                  f"DTSTART;VALUE=DATE:{day.date.strftime('%Y%m%d')}",
+                  f"DTEND;VALUE=DATE:{(day.date + dt.timedelta(days=1)).strftime('%Y%m%d')}",
+                  f"SUMMARY:{_esc(title)}", f"TRANSP:{'OPAQUE' if busy else 'TRANSPARENT'}", "END:VEVENT"]
+    return lines
+
+
+def day_events(day, lead=10, include_travel=True):
+    lines = _all_day_events(day)
     for b in sorted(day.blocks, key=lambda b: b.start):
         if b.status not in ("planned", "done") or b.end <= b.start:
             continue
@@ -114,7 +127,7 @@ def parse_ics(text):
                 cur = None
         elif cur is not None and stack and stack[-1] == "VEVENT":
             k, _, val = ln.partition(":")
-            cur[k] = val
+            cur[k.split(";")[0]] = val
         elif cur is not None and stack and stack[-1] == "VALARM":
             k, _, val = ln.partition(":")
             if k == "TRIGGER":

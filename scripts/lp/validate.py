@@ -5,7 +5,7 @@ preserved, no blocks outside waking hours, travel buffers present and big enough
 anchors unmoved versus a previous version.
 """
 from .model import ACTIVE, STATUSES, TIERS, Day, Vault, resolve_locations
-from .util import fmt_time
+from .util import fmt_time, parse_time, parse_time_ranges
 
 
 class Issue:
@@ -33,6 +33,20 @@ def validate_day(day, profile, previous=None):
     if profile.todo:
         warn("profile-todo", "profile has TODO fields: " + ", ".join(profile.todo))
 
+    for k in ("wake", "sleep"):
+        v = day.front.get(k)
+        if v not in (None, ""):
+            try:
+                parse_time(v)
+            except ValueError:
+                err("day-field", f"frontmatter {k}: {v!r} is not a time")
+    v = day.front.get("blocked")
+    if v not in (None, ""):
+        try:
+            parse_time_ranges(v)
+        except ValueError:
+            err("day-field", f"frontmatter blocked: {v!r} must look like 13:00-17:00,19:00-20:00")
+
     wake, sleep = profile.wake, profile.sleep
     if (wake + 1440 - sleep) < profile.min_sleep:
         err("sleep-window", f"sleep window {fmt_time(sleep % 1440)}-{fmt_time(wake)} is shorter "
@@ -47,6 +61,21 @@ def validate_day(day, profile, previous=None):
             err("time", f"'{b.title}': end {fmt_time(b.end)} is not after start {fmt_time(b.start)}")
         if b.travel_buffer < 0:
             err("travel", f"'{b.title}': travel_buffer must be a non-negative integer")
+        for k in ("return_buffer", "buffer_after"):
+            v = b.extra.get(k)
+            if v is not None and not str(v).isdigit():
+                err("field", f"'{b.title}': {k}={v!r} must be whole minutes")
+        v = b.extra.get("priority")
+        if v is not None and not (str(v).isdigit() and 1 <= int(v) <= 5):
+            err("field", f"'{b.title}': priority={v!r} must be 1 (most important) to 5")
+        v = b.extra.get("energy")
+        if v is not None and v not in ("high", "low"):
+            err("field", f"'{b.title}': energy={v!r} must be high or low")
+        v = b.extra.get("actual")
+        if v is not None and b.actual is None:
+            err("field", f"'{b.title}': actual={v!r} must look like 09:00-10:30")
+        if b.end - b.start > 1440:
+            err("time", f"'{b.title}': longer than 24 hours; use an all-day entry instead")
 
     act = [b for b in day.blocks if b.active and b.end > b.start and b.category != "sleep"]
     act.sort(key=lambda b: (b.eff_start, b.eff_end))

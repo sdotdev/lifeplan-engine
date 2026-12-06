@@ -44,6 +44,13 @@ def cmd_validate(argv):
     if not res:
         print("no daily notes found")
     print(f"{len(res)} note(s) checked, {bad} with errors")
+    from .lint import lint_vault
+    li = lint_vault(a.vault)
+    lerrs = [i for i in li if i.level == "error" or (a.strict and i.level == "warn")]
+    print(f"{'FAIL' if lerrs else 'ok  '} profile / inbox / config")
+    for i in li:
+        print("   ", i)
+    bad += bool(lerrs)
     if a.commitments:
         start = dt.date.fromisoformat(a.start) if a.start else _today()
         iss = validate_commitments(a.vault, start, a.horizon)
