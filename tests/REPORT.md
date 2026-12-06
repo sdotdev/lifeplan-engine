@@ -4,7 +4,7 @@
 
 | suite | result |
 |---|---|
-| unit tests | 284/284 passed |
+| unit tests | 287/287 passed |
 | scenarios | 25/25 passed (239 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
