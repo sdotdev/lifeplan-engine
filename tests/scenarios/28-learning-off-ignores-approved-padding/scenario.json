@@ -1,0 +1,14 @@
+{
+  "name": "28-learning-off-ignores-approved-padding",
+  "description": "learning: off is a real off switch: an old approved padding line is ignored and the item keeps its 60 minutes.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:00",
+      "message": "I need to revise chemistry for an hour",
+      "event": {"type": "add", "title": "Revise chemistry", "duration": 60, "category": "study"},
+      "expect": {"kind": "plan", "auto_apply": true, "duration": {"Revise chemistry": 60}}
+    }
+  ]
+}

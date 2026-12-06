@@ -129,6 +129,8 @@ def weekly_review(vault_path, week_start, write=True):
     lines += [f"- Energy ratings: {', '.join(map(str, ratings))} (average {sum(ratings) / len(ratings):.1f}/5)" if ratings else
               "- Energy ratings: none logged (add `energy_rating: 1-5` to a day's frontmatter)"]
     lines += [f"- {w.msg}" for w in wl] or ["- no recovery warnings this week"]
+    from . import coach as C
+    lines += C.weekly_section(v, min(dt.date.today(), week_start + dt.timedelta(days=7)), mark=write)   # as of the end of the week reviewed
     lines += ["", "## Next week's one focus", "", "- ", "", "## Reflection (one line, optional)", "", "- "]
     text = "\n".join(lines) + "\n"
     path = v.p("weekly", f"{name}.md")

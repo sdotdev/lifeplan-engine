@@ -26,3 +26,6 @@ Ask once: "Is there something big you want steady time for each week (a business
 hours a week, which days and times of day suit it, and an outcome or first milestone with a rough date. Write it to `goals.md` (see
 `rules/goals.md`), run `validate.py VAULT`, then offer to run the first weekly plan. Never invent targets: if they are unsure, suggest 3-5
 hours a week and say it can change.
+
+## Learning and coaching (offer once, at the end)
+After the plan basics, say in two sentences that the engine can learn how they work (when they work best, what overruns and why) and can gently flag patterns like a task that keeps slipping, that it only records categories and numbers in their own vault, only ever proposes, and can be switched off or deleted any time. Ask yes/no for learning and for coaching separately; on a yes run `scripts/lifeplan learn on` / `coach on`. Never default either to on. Details: `learning.md`.

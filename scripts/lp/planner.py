@@ -117,6 +117,8 @@ def find_slot_item(profile, occ, item, lower, upper):
 def _energy_penalty(profile, item, t):
     """0 when an item's `energy` need matches the time of day, else 1 (used only to break ties)."""
     need = item.get("energy")
+    if not need and (item.get("category") or "").lower() in getattr(profile, "learned_focus", ()):
+        need = "high"                  # an approved best-time insight: this kind of work belongs in the high-energy window
     if not need or need not in ("high", "low"):
         return 0
     wins = profile.energy_windows(need)
@@ -388,7 +390,8 @@ def _adjusted_duration(vault, item):
     mult = vault.multiplier(item.get("category", ""))
     if mult != 1.0 and not item.get("exact"):
         d = round_up(item["duration"] * mult, 5)
-        item["note"] = (item.get("note", "") + f" estimate x{mult:g} from history").strip()
+        learned = vault.learned.pad(item.get("category", "")) is not None
+        item["note"] = (item.get("note", "") + (f" estimate x{mult:g} (padding you approved)" if learned else f" estimate x{mult:g} from history")).strip()
         item["duration"] = d
     return item
 

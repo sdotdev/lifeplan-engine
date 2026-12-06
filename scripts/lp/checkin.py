@@ -23,7 +23,15 @@ def pick(vault, date):
             if over >= 15 and (worst is None or over > worst[0]):
                 worst = (over, b)
     if worst:
-        return f"'{worst[1].title}' took {worst[0]} min longer than planned yesterday. Is that the new normal?"
+        q = f"'{worst[1].title}' took {worst[0]} min longer than planned yesterday. Is that the new normal?"
+        from . import learning
+        if learning.Settings(v).on("reasons"):
+            q += " (If you like: what got in the way? interrupted / underestimated / started late / tired / other)"
+        return q
+    from . import coach
+    cq = coach.checkin_question(v, date)
+    if cq:
+        return cq
     # 2) planned blocks never marked done
     open_blocks = [b for b in prev.blocks if b.status == "planned" and b.tier != "ANCHOR"]
     if open_blocks:

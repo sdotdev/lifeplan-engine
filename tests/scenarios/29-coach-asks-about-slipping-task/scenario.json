@@ -1,0 +1,9 @@
+{
+  "name": "29-coach-asks-about-slipping-task",
+  "description": "A task slipped to another day four days running and was never done. With coaching on, the one daily question is about its first small step instead of a generic one.",
+  "kind": "checkin",
+  "date": "2026-03-12",
+  "steps": [
+    {"expect": {"question_contains": "Write report", "question_count": 1}}
+  ]
+}

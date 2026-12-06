@@ -259,10 +259,43 @@ def _same_block(line, run):
     return any(b.to_line() == r.to_line() for r in run)
 
 
+def _set_fm(text, key, value):
+    return re.sub(rf"^{key}\s*:[^#\n]*", f"{key}: {value}", text, count=1, flags=re.M)
+
+
+def _detect_learning(vault, root, today):
+    """A vault with a few weeks of logged days that has not switched on the learning layer / coaching: offer it (never switch it on silently)."""
+    from . import learning as Lr
+    cfg = Lr.Settings(vault)
+    if not cfg.exists:
+        return []
+    days = _days(vault)
+    real = [d for d, day in days if d < today and day.blocks]
+    done_actual = sum(1 for d, day in days if d < today for b in day.blocks if b.status == "done" and b.actual and b.tier != "ANCHOR")
+    out = []
+    if len(real) >= 14 and done_actual >= 8 and cfg.state != "on":
+        def apply(ctx):
+            ctx.write("learning.md", _set_fm(ctx.read("learning.md"), "learning", "on"))
+        out.append(Proposal("learning", "on", "Turn on the learning layer (it learns how you work, only ever proposes)",
+                            [f"learning.md says learning: {cfg.state}; you have {len(real)} logged days and {done_actual} finished blocks with actual times"],
+                            ["learning: on. Then `scripts/lifeplan learn` records a readable ledger (categories only, never titles) and lists patterns for you to approve or decline"],
+                            apply, "Nothing changes in your plan until you approve a specific pattern. Switch off any time: `learn off`."))
+    cs = str(cfg.fm.get("coaching", "ask")).strip().lower()
+    if len(real) >= 14 and cs != "on":
+        def apply_c(ctx):
+            ctx.write("learning.md", _set_fm(ctx.read("learning.md"), "coaching", "on"))
+        out.append(Proposal("learning", "coaching", "Turn on coaching (gentle heads-ups when something keeps slipping)",
+                            [f"learning.md says coaching: {cs}"],
+                            ["coaching: on. I mention patterns like a task slipping again and again or a goal falling short, at most 3 a week, each at most 3 times, with options; I never change anything myself"],
+                            apply_c, "Mute one with `coach snooze ID` / `coach dismiss ID`, one pattern with `coach pattern NAME off`, everything with `coach off`."))
+    return out
+
+
 # detector id -> (schema version that ships it, what it looks for, function)
 DETECTORS = {
     "recurrence": (6, "entries typed by hand into several daily notes that one commitments.md rule (weekly, nth weekday, every N weeks, "
                       "alternate weeks, monthly) now expresses", _detect_recurrence),
+    "learning": (8, "a vault with weeks of logged days that has not yet switched on the learning layer or coaching (offered, never enabled silently)", _detect_learning),
     "container": (6, "the same run of back-to-back blocks at one place on several days that can be one block with children", _detect_container),
 }
 

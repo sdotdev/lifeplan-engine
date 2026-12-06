@@ -458,12 +458,148 @@ def cmd_upgrade(argv):
         return 2
 
 
+def cmd_learn(argv):
+    from . import learning as L
+    ap = argparse.ArgumentParser(prog="learn", description="The learning layer: what is recorded, what was noticed, what you approved. "
+                                 "Actions: run (default) | status | show | explain | on | off | ask | signal NAME on|off | accept IDS | dismiss IDS | "
+                                 "revoke IDS | forecast | log | forget | titles on|off")
+    ap.add_argument("vault")
+    ap.add_argument("action", nargs="?", default="run")
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--block", help="log: the block title to tag")
+    ap.add_argument("--why", help="log: " + "|".join(L.WHY_TAGS))
+    ap.add_argument("--felt", type=int, help="log: how the block went / your energy, 1-5")
+    ap.add_argument("--actual", help="log: HH:MM-HH:MM what really happened")
+    ap.add_argument("--energy", type=int, help="log: the day's energy 1-5")
+    ap.add_argument("--woke", help="log: when you actually woke, HH:MM")
+    ap.add_argument("--slept", help="log: when you actually went to bed, HH:MM")
+    ap.add_argument("--signal", help="forget: only this signal's fields")
+    ap.add_argument("--before", help="forget: ledger lines before this date")
+    ap.add_argument("--all", action="store_true", help="forget: the whole learning/ folder")
+    ap.add_argument("--yes", action="store_true", help="forget: really delete (otherwise it only says what it would delete)")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    today = dt.date.fromisoformat(a.date) if a.date and a.action in ("run", "show", "status", "accept", "dismiss") else _today()
+    act, ids = a.action, [x.strip() for x in ",".join(a.args).split(",") if x.strip()]
+    try:
+        if act in ("on", "off", "ask"):
+            L.set_setting(v.root, "learning", act)
+            print({"on": "Learning is ON. Run `scripts/lifeplan learn` to build the ledger and see what it notices.",
+                   "off": "Learning is OFF: nothing is recorded or applied. Existing files are kept (delete with `learn forget --all --yes`).",
+                   "ask": "Learning is set to ASK (same as off until you say yes)."}[act])
+        elif act == "signal":
+            name, val = (a.args + ["", ""])[:2]
+            if name not in L.SIGNALS or val not in ("on", "off"):
+                print("usage: learn signal NAME on|off   (names: " + ", ".join(L.SIGNALS) + ")")
+                return 2
+            L.set_setting(v.root, "signals", val, signal=name)
+            print(f"signal '{name}' is {val}" + (" (past data for it stays until `learn forget --signal %s --yes`)" % name if val == "off" else ""))
+        elif act == "titles":
+            L.set_setting(v.root, "titles", a.args[0] if a.args else "off")
+            print("titles are now " + (a.args[0] if a.args else "off") + " in the ledger")
+        elif act == "explain":
+            print(L.explain(v))
+        elif act == "status":
+            print(L.status(v, today))
+        elif act in ("run", "show"):
+            cfg = L.Settings(v)
+            if not cfg.active:
+                print(L.explain(v))
+                return 0
+            rows, ins = L.refresh(v, today)
+            print(L.status(Vault(a.vault), today))
+            pend = L.pending(v, ins)
+            for i in sorted(pend, key=lambda i: -i.score):
+                if act == "show" or not i.advisory:
+                    print("  - " + L.fmt_proposal(i))
+            if not pend:
+                print("  nothing new to report (patterns need at least %d observations)." % cfg.min_n)
+            print("Approve: learn accept ID  |  decline: learn dismiss ID  |  see everything: learning/insights.md")
+        elif act == "accept":
+            for m in L.accept(v, ids, today):
+                print(m)
+            L.refresh(Vault(a.vault), today)
+        elif act == "dismiss":
+            for m in L.dismiss(v, ids, today):
+                print(m)
+            L.refresh(Vault(a.vault), today)
+        elif act == "revoke":
+            print(f"removed {L.revoke(v, ids)} approved/dismissed line(s)")
+        elif act == "forecast":
+            date = dt.date.fromisoformat(a.date) if a.date else _today()
+            now = parse_time(a.now) if a.now else (_now() if date == _today() else 0)
+            w = L.forecast(v, date, now)
+            print("\n".join(w) if w else "nothing likely to run over into the next thing")
+        elif act == "log":
+            date = dt.date.fromisoformat(a.date) if a.date else _today()
+            if a.block:
+                L.tag_block(v, date, a.block, why=a.why, felt=a.felt, actual=a.actual)
+            if a.energy is not None or a.woke or a.slept:
+                L.tag_day(v, date, energy=a.energy, woke=a.woke, slept=a.slept)
+            print(f"logged for {date}")
+        elif act == "forget":
+            for m in L.forget(v, signal=a.signal, before=a.before, everything=a.all, yes=a.yes):
+                print(m)
+            if not a.yes:
+                print("Nothing deleted. Add --yes to do it.")
+        else:
+            print("unknown action: " + act)
+            return 2
+    except (ValueError, OSError) as e:
+        print("learn: " + str(e))
+        return 2
+    return 0
+
+
+def cmd_coach(argv):
+    from . import coach as C
+    from . import learning as L
+    ap = argparse.ArgumentParser(prog="coach", description="Gentle observations about patterns that work against you (slipping tasks, goals "
+                                 "falling short, skipped rest ...). Actions: show (default) | all | on | off | ask | pattern NAME on|off | snooze ID [DAYS] | dismiss ID")
+    ap.add_argument("vault")
+    ap.add_argument("action", nargs="?", default="show")
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--date", default=None)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    today = dt.date.fromisoformat(a.date) if a.date else _today()
+    act = a.action
+    if act in ("on", "off", "ask"):
+        L.set_setting(v.root, "coaching", act)
+        print({"on": "Coaching is ON: I will mention patterns I notice, at most a few a week, never changing anything myself.",
+               "off": "Coaching is OFF.", "ask": "Coaching is set to ASK (same as off until you say yes)."}[act])
+    elif act == "pattern":
+        name, val = (a.args + ["", ""])[:2]
+        if name not in C.PATTERNS or val not in ("on", "off"):
+            print("usage: coach pattern NAME on|off   (names: " + ", ".join(C.PATTERNS) + ")")
+            return 2
+        L.set_setting(v.root, "coach", val, signal=name, section="coach")
+        print(f"coaching pattern '{name}' is {val}")
+    elif act == "snooze":
+        print(C.snooze(v, a.args[0] if a.args else "", int(a.args[1]) if len(a.args) > 1 else 14, today))
+    elif act == "dismiss":
+        print(C.dismiss(v, a.args[0] if a.args else "", today))
+    elif act in ("show", "all"):
+        print(C.status(v, today))
+        items = C.detect(v, today) if act == "all" else C.digest(v, today, mark=act == "show")
+        for n in items:
+            print("  " + n.render())
+        for x in C.wins(v, today):
+            print("  + " + x)
+    else:
+        print("unknown action: " + act)
+        return 2
+    return 0
+
+
 def cmd_guardrails(argv):
     from . import guardrails
     return guardrails.main(argv)
 
 
-COMMANDS = {"today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"learn": cmd_learn, "coach": cmd_coach, "today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

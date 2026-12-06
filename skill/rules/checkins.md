@@ -5,6 +5,7 @@
 - Choose in this order: (1) the finished block yesterday that overran the most (>= 15 min):
   "'X' took N min longer than planned. Is that the new normal?" (2) a non-anchor block still `planned` from yesterday:
   "Did 'X' happen yesterday?" (3) "How did yesterday go?" if nothing else applies.
+- With learning on the overrun question may add "what got in the way?" (interrupted / underestimated / started late / tired / other); with coaching on, after the overrun and before the generic questions, a task that keeps slipping may get "what is the smallest first step, or should it come off the list?" Still one question. If they answer a reason, record it as `why=` on that block. See `learning.md`.
 - Store it in today's note under `## Check-in` as `- Q: ...` and an empty `- A: ` line. If a `- Q:` is
   already there, do not add another. `skip` or an empty answer closes it.
 - Nudges only remind about an unanswered question after `checkin_time` and never in quiet hours.

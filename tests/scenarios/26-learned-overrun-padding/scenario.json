@@ -1,0 +1,15 @@
+{
+  "name": "26-learned-overrun-padding",
+  "description": "The person approved a x1.4 padding for study after a pattern of overruns; a new 60 min study item is planned as 85 min. Anchors stay where they are.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:00",
+      "message": "I need to revise chemistry for an hour",
+      "event": {"type": "add", "title": "Revise chemistry", "duration": 60, "category": "study"},
+      "expect": {"kind": "plan", "auto_apply": true, "duration": {"Revise chemistry": 85}}
+    }
+  ],
+  "final": {"blocks": {"Lecture": "09:00-10:30", "Gym": "16:00-17:00"}}
+}

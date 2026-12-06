@@ -14,6 +14,8 @@ ALLOWED_EMAILS = {"noreply@anthropic.com"}
 PERSONAL_KEYS = ("name", "full_name", "email", "phone", "address", "home_address", "work_address",
                  "employer", "school", "city", "partner", "location_home")
 
+LEARNED = re.compile(r"\A---\s*\n(?:[^\n]*\n){0,4}?type:\s*(ledger|insights|learning-choices)\s*\n")
+LEARNED_OK = ("tests" + os.sep, "vault-example" + os.sep)   # fictional fixtures only
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 PHONE = re.compile(r"(?<![\w:.-])(?:\+?\d{1,3}[ .-])?(?:\(\d{3}\)\s?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w])")
 INTL_PHONE = re.compile(r"(?<![\w])\+\d{8,15}(?![\w])")
@@ -77,6 +79,8 @@ def scan(root, denylist=(), files=None, allow_paths=()):
                 lines = f.read().split("\n")
         except (UnicodeDecodeError, OSError):
             continue
+        if not rel.startswith(LEARNED_OK) and LEARNED.match("\n".join(lines[:8]) + "\n"):
+            findings.append(Finding(rel, 1, "learning-data", "a learning ledger/insights/choices file does not belong in the engine (it is personal data)"))
         for i, ln in enumerate(lines, 1):
             for m in EMAIL.finditer(ln):
                 dom = m.group(1).lower()

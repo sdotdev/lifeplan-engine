@@ -232,3 +232,32 @@ class WrapperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LearningMigrationTests(unittest.TestCase):
+    def test_v8_adds_learning_md_off_and_records_nothing(self):
+        v = old_vault()
+        open(os.path.join(v, ".gitignore"), "w").write("Today.md\n")
+        before = snapshot(v)
+        rc, out = run_cli("upgrade", v, "--today", str(TODAY))
+        self.assertEqual(rc, 0, out)
+        text = open(os.path.join(v, "learning.md")).read()
+        self.assertIn("learning: ask", text)
+        self.assertIn("coaching: ask", text)
+        self.assertFalse(os.path.exists(os.path.join(v, "learning", "ledger")))     # nothing recorded without a yes
+        self.assertIn("learning/ledger/", open(os.path.join(v, ".gitignore")).read())
+        self.assertIn("OFF", out)
+        for rel, content in before.items():                                         # personal files untouched
+            if rel.startswith("daily/") and rel < "daily/2026":     # past days are never touched by any migration
+                self.assertEqual(open(os.path.join(v, rel)).read(), content, rel)
+
+    def test_v8_is_idempotent_keeps_an_edited_learning_md_and_rolls_back(self):
+        v = old_vault()
+        run_cli("upgrade", v, "--today", str(TODAY))
+        p = os.path.join(v, "learning.md")
+        open(p, "a").write("\nmy own note\n")
+        snap = snapshot(v)
+        run_cli("upgrade", v, "--today", str(TODAY))
+        self.assertEqual(snapshot(v), snap)
+        rc, out = run_cli("upgrade", v, "--rollback")
+        self.assertIn("kept learning.md", out)                                       # edited since: never deleted

@@ -5,6 +5,32 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 8 - 2026-12-06 - The engine learns how you work, and coaches (only ever with your yes)
+- **`learning.md`** is the single place that controls it: `learning: on|off|ask`, `coaching: on|off|ask`, a switch per signal and per coaching pattern,
+  retention, `titles: off` (categories only, never block titles), `exclude_categories`. Both are OFF for existing vaults until you say yes
+  (`scripts/lifeplan learn on`, `coach on`). It also explains in plain words what is collected, why, and what it can change.
+- **The ledger** (`learning/ledger/YYYY-MM.md`, rebuilt from your daily notes, git-ignored): one readable line per finished/skipped/moved block and per day:
+  planned vs actual, time of day, start drift, gap before, work done earlier that day, done/skipped, your own `felt=1-5` and `why=` tags,
+  day load, `energy_rating`, `woke`, `slept`, longest run without a break. Delete any of it, any time (`learn forget`).
+- **Insights** (`learning/insights.md`, `scripts/lifeplan learn`): chronic overrun per category with a suggested padding, why you overrun (time of day,
+  weekday, length, back-to-back, after 4h of work, first block), the reasons you tag, when you get demanding work done best, skipped blocks by weekday,
+  skipped breaks and long runs without one, late starts, overbooked weekdays, wake/bed drift vs the plan, energy after heavy days, when goal sessions
+  actually get done, data-quality warnings, and trends. Each has its evidence and a confidence. Nothing changes until `learn accept ID`.
+- **Approved insights feed planning** (`learning/choices.md`; delete a line to undo): per-category estimate padding, learned energy windows (and which
+  categories count as demanding), a preferred time for goal sessions, a weekday goal sessions avoid. Padding is re-checked against what happened after
+  you approved it (raise / lower / "working"). Anchors, sleep, meals and the hard invariants are untouched: only the planner's inputs change.
+- **Overrun forecast**: `learn forecast` and Today.md's heads-up warn when history says a block will run over into the next thing.
+- **Coaching** (`scripts/lifeplan coach`, weekly review, Today.md, check-in): gentle "what I'm noticing, and what you could do" for a task that keeps
+  slipping (`deferred`), important things slipping more than easy ones (`avoid_hard`), a goal well under target two weeks running (`goal_drift`),
+  an idle goal (`goal_idle`), an overdue or unreachable milestone (`milestone`), skipped rest (`rest`), planning far more than you finish
+  (`overplanning`), something due soon that is on no day (`inbox_due`), plus "going well" wins. Capped (3 a week), each shown at most 3 times
+  a week apart, then silent; `coach snooze|dismiss ID`, `coach pattern NAME off`, `coach off`. Coaching never changes anything.
+- New block fields (optional): `felt=1-5`, `why=interrupted|underestimated|started-late|tired|scope-grew|waiting|other`. New day fields:
+  `woke`, `slept`. `learn log --block T --why X --felt N` / `--energy N --woke HH:MM --slept HH:MM` writes them.
+- The one daily check-in question can now also ask what got in the way of the biggest overrun, or what the first small step of a slipping task is.
+- `update --improve` detector `learning`: offers (never enables) learning and coaching once you have two weeks of logged days.
+- Migration: adds `learning.md` (everything off) and git-ignores the ledger; needs your yes before anything is recorded.
+
 ## 7 - 2026-12-06 - A calmer calendar and a Today overview
 - **Colour lanes.** `scripts/lifeplan calendar` (and every applied change) now also writes `calendar/lifeplan-fixed|flexible|focus|rest|quiet.ics`.
   Add each as its own Full Calendar source with its own colour: fixed things calm, goal/deep-work time standing out, breaks and meals soft green,
