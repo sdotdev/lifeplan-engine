@@ -72,6 +72,15 @@ heavy days; `lifeplan.py wellbeing VAULT --week` adds week checks (no lighter da
 breathers and a bounded downtime block; goal sessions leave breathers too. `crunch: true` opts a day out. Settings and rationale: `skill/rules/wellbeing.md`.
 Also: `lifeplan.py undo --date D` restores the previous version of a day, `agenda` prints a day as plain text.
 
+## Keeping a vault up to date
+Every engine version has a schema number (`SCHEMA_VERSION`, listed with what changed in `CHANGELOG.md`). A vault
+records its own in `config.md` (`schema_version`; absent means 1). In a vault, `scripts/lifeplan update` pulls the
+latest engine, backs up what it will touch to `.lifeplan/backups/`, runs the additive migrations in
+`scripts/lp/migrations.py` (new files, new settings, location fix-ups on today and future days only), re-runs all
+validators and prints what changed and what needs your attention. `--check` previews, `--rollback` restores.
+Directly: `python3 scripts/lifeplan.py upgrade VAULT [--check] [--rollback [STAMP]]`. Template wrapper:
+`templates/vault/lifeplan`.
+
 ## Scripts (all take a vault path)
 | script | what it does |
 |---|---|

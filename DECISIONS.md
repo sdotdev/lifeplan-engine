@@ -176,6 +176,16 @@ Not reviewed in depth: the "Daily Planner" skill, Iantha, and the paid planners 
 - Auto-rescheduling skipped blocks: against "never a big decision without approval".
 - Copying any code or text: only ideas, to keep the MIT licence clean (work-buddy is GPL-3.0).
 
+## Versioning and the update command
+- **One integer, `schema_version`, in the vault's `config.md`** (absent = 1). Simple and diffable beats semver here: a vault is either behind or not.
+- **Migrations are code, one function per version**, applied in order, each additive and idempotent. They never touch days before today, personal prose, or anything the user customised; ambiguous things go to a "Needs your attention" list instead of being guessed.
+- **Backup before change, always**: originals go to `.lifeplan/backups/<stamp>/` with a manifest; writes are atomic (`os.replace`). `--rollback` restores them and deletes created files only if still unchanged. `--check` writes nothing.
+- **Wrapper refresh policy**: `scripts/lifeplan` is replaced only when its hash is a known older shipped version; a customised one is left alone and reported. Otherwise an engine update could silently clobber local edits.
+- **A vault newer than the engine is refused**, so an old checkout can never downgrade data.
+- **The wrapper's `update` does the git fetch** (`submodule update --remote`); the Python `upgrade` is pure and testable offline.
+- Alternatives rejected: auto-upgrade on every command (surprising writes), rewriting files from templates (loses personal data), semver (no benefit).
+- Honest limits: the update trusts the submodule remote; it does not merge your own edits into changed templates, only adds missing pieces.
+
 ## What was verified by what
 See `tests/REPORT.md`. Short version: all rules are verified through the code reference implementation. **No LLM was run**: the `claude` CLI in the build container was not signed in. `tests/run_scenarios_llm.py` is written for that but has never been executed, so treat it as untested.
 

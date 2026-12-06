@@ -27,7 +27,12 @@ They must always agree. A change is only finished when all three move together a
    ```
    Do not commit unless **all** are green. Never skip, delete, loosen or `xfail` a test to get green; fix the
    cause. If the same command fails five times, stop and report instead of looping.
-5. **Update the docs that describe the behaviour:** the rule file, `templates/*` if a field was added,
+5. **Versioning:** if a change needs anything in an existing vault to change (a new file, a new setting, a renamed
+   field, a behaviour change users must know about), add a migration in `scripts/lp/migrations.py`, bump
+   `SCHEMA_VERSION`, add a `## N - date - title` section to `CHANGELOG.md`, and bump `schema_version` in
+   `templates/config.md` and `vault-example/config.md`. Migrations must be additive, idempotent and never touch
+   past days or personal prose. `tests/unit/test_update.py` enforces the contiguity.
+   **Update the docs that describe the behaviour:** the rule file, `templates/*` if a field was added,
    `vault-example/` if it should demonstrate it, and a dated entry in `DECISIONS.md` (what, why, alternatives).
 6. **No personal data.** The leak-check must pass; do not weaken its patterns.
 7. **Commit** with a message that says what behaviour changed and which test pins it.

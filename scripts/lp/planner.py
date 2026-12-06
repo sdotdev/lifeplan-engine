@@ -243,8 +243,8 @@ def solve_day(profile, blocks, now, new_items=(), cut_extra=(), allow_cut=True):
             if not cands and lo_d and lo_d < item["duration"]:
                 item = {**item, "duration": lo_d, "note": (item.get("note", "") + " shortened to fit").strip()}
                 cands = _candidates(profile, fixed + chosen, item, lower, up)
-            if item.get("start") is not None:
-                cands = cands[:1]  # a requested time: take the nearest feasible slot
+            if item.get("start") is not None and not item.get("after"):
+                cands = cands[:1]  # a requested time: take the nearest feasible slot (with `after`, the first one after the predecessor)
             best = None
             for t in cands:
                 nb = _mk_block(item, t)

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Wrapper: run the engine's tools against THIS vault. Shipped by the engine (templates/vault/lifeplan);
+# `scripts/lifeplan update` keeps it current, so do not customise it (put your own scripts next to it).
+#   scripts/lifeplan update [--check] [--no-fetch] [--rollback [STAMP]]   get fully up to date (see below)
+#   scripts/lifeplan validate [--date YYYY-MM-DD]
+#   scripts/lifeplan ics [-o lifeplan.ics]        (default output: lifeplan.ics)
+#   scripts/lifeplan nudges [--now HH:MM] [--date D]
+#   scripts/lifeplan watch [--once]   fire nudges on time, once each (see config.md notifier)
+#   scripts/lifeplan leak       engine must contain none of the personal data in profile.md
+#   scripts/lifeplan check      validate (incl. commitments lint) + leak (used by the pre-commit hook)
+#   anything else is passed to the engine: replan, schedule, week, goals, wellbeing, agenda, undo, calendar,
+#   stats, checkin, generate, guardrails ... (run `scripts/lifeplan help` for the engine's own list)
+#
+# update: fetches the latest engine (git submodule update --remote), then runs the engine's upgrade: it reads
+# CHANGELOG.md, migrates this vault's files non-destructively (backups in .lifeplan/backups/), and reports what
+# changed and what needs you. --check shows the plan without changing anything; --rollback undoes the last upgrade.
+set -euo pipefail
+VAULT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENGINE="${LIFEPLAN_ENGINE:-$VAULT/engine}"
+if [ ! -f "$ENGINE/scripts/lifeplan.py" ]; then
+  echo "engine not found at $ENGINE. Run: git submodule update --init" >&2
+  exit 3
+fi
+py() { python3 "$ENGINE/scripts/$1" "${@:2}"; }
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  update)
+    fetch=1; args=()
+    for a in "$@"; do if [ "$a" = "--no-fetch" ]; then fetch=0; else args+=("$a"); fi; done
+    if [ "$fetch" = 1 ] && [ -z "${LIFEPLAN_ENGINE:-}" ] && [ -f "$VAULT/.gitmodules" ] \
+       && [[ " ${args[*]:-} " != *" --check "* ]] && [[ " ${args[*]:-} " != *" --rollback "* ]]; then
+      old="$(git -C "$ENGINE" rev-parse --short HEAD 2>/dev/null || echo none)"
+      git -C "$VAULT" submodule update --init --remote engine
+      new="$(git -C "$ENGINE" rev-parse --short HEAD 2>/dev/null || echo none)"
+      echo "engine: $old -> $new"
+      if [ "$old" != "$new" ] && [ "$old" != none ]; then git -C "$ENGINE" log --oneline "$old..$new" | head -30 || true; fi
+    fi
+    py lifeplan.py upgrade "$VAULT" ${args[@]+"${args[@]}"}
+    if git -C "$VAULT" rev-parse >/dev/null 2>&1 && [ -n "$(git -C "$VAULT" status --porcelain)" ]; then
+      echo; echo "Review with: git -C \"$VAULT\" status && git -C \"$VAULT\" diff   (commit when happy; backups are in .lifeplan/backups/)"
+    fi ;;
+  validate) py validate.py "$VAULT" "$@" ;;
+  ics)      if [ "$#" -eq 0 ]; then set -- -o "$VAULT/lifeplan.ics"; fi; py ics_export.py "$VAULT" "$@" ;;
+  nudges)   py nudges.py "$VAULT" "$@" ;;
+  watch)    py watch.py "$VAULT" "$@" ;;
+  stats)    py stats.py "$VAULT" "$@" ;;
+  leak)     py leak_check.py "$ENGINE" --profile "$VAULT/profile.md" ;;
+  check)    py validate.py "$VAULT" --commitments && py leak_check.py "$ENGINE" --profile "$VAULT/profile.md" ;;
+  help|-h|--help) sed -n "2,20p" "${BASH_SOURCE[0]}"; echo; py lifeplan.py ;;
+  *)        py lifeplan.py "$cmd" "$VAULT" "$@" ;;
+esac

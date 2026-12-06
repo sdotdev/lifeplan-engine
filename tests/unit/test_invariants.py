@@ -162,6 +162,13 @@ class InvariantTests(unittest.TestCase):
         by = {b.title: b for b in r.days[D].blocks}
         self.assertGreaterEqual(by["Review"].start, by["Draft"].end)
 
+    def test_requested_start_with_after_takes_earliest_slot_after_predecessor(self):
+        v = self.vault_with(["- 11:00-12:00 | Draft | tier=FLEXIBLE | travel_buffer=0 | status=planned"])
+        r = planner.replan(v, D, "09:30", {"type": "add", "title": "Review", "duration": 30, "after": "Draft",
+                                           "location": "", "start": 10 * 60})
+        by = {b.title: b for b in r.days[D].blocks}
+        self.assertGreaterEqual(by["Review"].start, by["Draft"].end)
+
     def test_overrun_skip_needs_approval(self):
         v = self.vault_with(["- 09:00-10:00 | Work | tier=FLEXIBLE | travel_buffer=0 | status=planned",
                              "- 10:00-10:30 | Call | tier=FLEXIBLE | travel_buffer=0 | status=planned | with=Pat"])

@@ -1,5 +1,6 @@
 ---
 type: config
+schema_version: 5   # managed by `scripts/lifeplan update`; do not lower
 quiet_hours_start: "22:30"
 quiet_hours_end: "07:30"
 nudge_lead_minutes: 10

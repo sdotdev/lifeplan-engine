@@ -16,6 +16,10 @@ python3 tests/run_scenarios.py -v # scenarios only, verbose
 python3 -m unittest discover -s tests/unit
 ```
 
+## Change something vaults depend on
+Add a migration, bump `SCHEMA_VERSION`, add a CHANGELOG section (see AGENTS.md rule 5). `tests/fakevaults/oldvault/`
+is a pre-versioning fictional vault used to prove upgrades are additive.
+
 ## Add a scenario
 A scenario is a directory `tests/scenarios/NN-short-name/` with:
 - `scenario.json`: `description`, `date`, `steps` (each: `now`, `message`, structured `event`, `expect`, optional `approve`), optional `final` checks.
