@@ -13,7 +13,7 @@ time-blocked in markdown files, re-plans automatically, and only asks when a dec
 skill/          SKILL.md + rules/*.md (vault model, replanning, check-ins, onboarding)
 templates/      profile, commitments, inbox, daily note, weekly review, stats, config
 scripts/        validate.py, ics_export.py, stats.py, nudges.py, leak-check, lifeplan.py (replan/checkin helpers)
-tests/          fake vaults, 19 scenarios, unit tests, runner, REPORT.md
+tests/          fake vaults, 20 scenarios, unit tests, runner, REPORT.md
 vault-example/  a realistic fictional week with one messy re-planned day (Wed 2026-03-11)
 ```
 
@@ -51,20 +51,30 @@ the repo checked out next to it (or as a submodule; see below). Other agents: po
 | `validate.py VAULT [--date D] [--previous FILE] [--strict]` | checks notes: overlaps, sleep window, waking hours, travel buffers, tiers/status, anchors unmoved vs previous version (auto-found in `.lifeplan/history/`). Exit 1 on errors. |
 | `ics_export.py VAULT [-o out.ics] [--date D]` | RFC 5545 calendar with an alarm per block (lead from `nudge_lead_minutes`) and travel events. Subscribe/import on your phone. |
 | `stats.py VAULT [--write] [--weekly MONDAY]` | planned-vs-actual error per category; `--write` updates `stats.md`; `--weekly` writes `weekly/YYYY-Www.md`. |
-| `nudges.py VAULT [--date D] [--now HH:MM] [--json]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. |
+| `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
+| `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
 | `lifeplan.py replan\|checkin ...` | reference replanner and check-in picker (the rules as code). |
 
-## Wire a notifier (not built in; by design)
-`nudges.py` is stateless and prints one line per due nudge, so any scheduler or always-on agent can call it. Run it every minute or two:
+## Proactive layer: the watcher and notifiers
+`scripts/watch.py VAULT` is a small standard-library watcher (idea borrowed from file-watcher planners: the filesystem is the API).
+Every 30 seconds it re-reads today's note, so edits by you, Claude or the replanner take effect immediately, and fires each nudge
+**once** (state in `.lifeplan/state/`, safe across restarts): leave-by / starting soon, overdue, an unanswered check-in, and, if you start
+it mid-block, "Now: X until HH:MM". Quiet hours and lead times come from `config.md`.
 ```
-# cron: every 2 minutes, send each line to your messaging agent via a script of yours
-*/2 * * * * cd /path/to/vault && python3 engine/scripts/nudges.py . --json | /path/to/send-to-my-agent.sh
+python3 engine/scripts/watch.py .          # run in a terminal / login item
+python3 engine/scripts/watch.py . --once   # one tick, for cron, launchd or a systemd timer
 ```
-`--json` prints `[{"kind": "start-soon", "message": "..."}]`; plain output is `[kind] message`. The nudge is *due* during a window
-(for example "starts in the next 10 minutes"), so a scheduler that runs more often than the window will repeat it: de-duplicate on
-`kind + message` in your sender (keep a small cache file). Quiet hours and lead times come from the vault's `config.md`.
-For calendar-native alerts use `ics_export.py` instead and subscribe to the file on your phone.
+Choose where nudges go in `config.md`:
+| `notifier` | effect |
+|---|---|
+| `stdout` (default; `none` is the same) | prints `[kind] message` |
+| `desktop` | `notify-send` (Linux) or `osascript` (macOS) if present, else stdout |
+| `command` | runs `notifier_command` through the shell; the nudge arrives on stdin as `{"kind": ..., "message": ...}` and in `$LIFEPLAN_KIND` / `$LIFEPLAN_MESSAGE`. Point it at a script that talks to your messaging agent. |
+
+No messaging integration is built in. Without the watcher, any scheduler can call `nudges.py VAULT --dedupe` (prints each nudge once).
+For a closed loop, schedule an agent run at wake time ("plan my day", see `skill/rules/routines.md`) plus the watcher.
+For calendar-native alerts use `ics_export.py` and subscribe to the file on your phone.
 
 ## Development workflow with a private vault
 1. Improve the engine here, run `python3 tests/run_all.py`, commit.
@@ -73,8 +83,8 @@ For calendar-native alerts use `ics_export.py` instead and subscribe to the file
 4. Never copy personal data here. `scripts/leak-check --profile <private>/profile.md` checks that nothing from your profile leaked; the pre-commit hook runs the pattern checks.
 
 ## Tests
-`python3 tests/run_all.py` runs unit tests, 19 scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
-sick day, two disruptions, impossible overload, the auto-apply boundary, vague input, ...), leak-check and the example vault, then
+`python3 tests/run_all.py` runs unit tests, 20 scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
+sick day, evening shutdown, two disruptions, impossible overload, the auto-apply boundary, vague input, ...), leak-check and the example vault, then
 rewrites [`tests/REPORT.md`](tests/REPORT.md) including which behaviours were verified by code versus an LLM.
 
 ## License

@@ -1,0 +1,49 @@
+{
+  "name": "20-evening-shutdown-carries-over-unfinished",
+  "description": "At 21:15 three flexible blocks and a droppable were never logged. Shutdown proposes carrying the flexible ones to tomorrow (meals and anchors untouched) and skipping the droppable. Needs approval.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "21:15",
+      "message": "wrap up my day",
+      "event": {
+        "type": "rollover"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "deferred": [
+          [
+            "Homework",
+            "2026-03-12"
+          ],
+          [
+            "Gym",
+            "2026-03-12"
+          ],
+          [
+            "Study",
+            "2026-03-12"
+          ]
+        ],
+        "dropped": [
+          "Reading"
+        ]
+      },
+      "approve": true
+    }
+  ],
+  "final": {
+    "statuses": {
+      "Homework": "moved",
+      "Reading": "skipped",
+      "Lunch": "done"
+    },
+    "day_blocks": {
+      "2026-03-12": {
+        "Homework": "08:00-09:00"
+      }
+    }
+  }
+}

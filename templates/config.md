@@ -6,8 +6,8 @@ quiet_hours_end: "07:30"
 nudge_lead_minutes: 10         # "starting soon" lead time; also the .ics alarm
 overdue_grace_minutes: 10
 checkin_time: "20:00"          # earliest time an unanswered check-in is nudged
-notifier: none                 # none | command (see README: wiring a notifier)
-notifier_command: ""           # e.g. a script that sends stdin to your messaging agent
+notifier: stdout               # stdout | desktop | command (see README: proactive layer)
+notifier_command: ""           # for notifier: command. Receives {"kind","message"} JSON on stdin
 ---
 
 # Config

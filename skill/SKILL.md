@@ -12,6 +12,7 @@ use them without Claude-specific packaging. Read them in this order, then act:
 2. `rules/replanning.md` - how to re-plan, and when you may auto-apply vs must ask
 3. `rules/checkins.md` - the one-question-a-day check-in and the planned-vs-actual log
 4. `rules/onboarding.md` - interview flow when `profile.md` / `commitments.md` are empty or TODO
+5. `rules/routines.md` - morning plan, midday check, evening shutdown, and the proactive watcher
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.
@@ -29,7 +30,8 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | reference re-plan (rules as code) | `scripts/lifeplan.py replan VAULT --now HH:MM --event JSON [--apply]` |
 | phone calendar | `scripts/ics_export.py VAULT -o lifeplan.ics` |
 | estimate error | `scripts/stats.py VAULT --write` |
-| due nudges | `scripts/nudges.py VAULT` |
+| due nudges | `scripts/nudges.py VAULT [--dedupe]` |
+| fire nudges on time | `scripts/watch.py VAULT [--once]` |
 | pick a check-in question | `scripts/lifeplan.py checkin VAULT --write` |
 
 The `replan` helper is the deterministic reference implementation of `rules/replanning.md`.

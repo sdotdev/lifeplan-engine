@@ -22,6 +22,26 @@
 - **Remotes**: both repos were handed over with GitHub remotes already attached. Nothing was pushed.
 - **No git history rewrite** of the attached initial commits; work is committed on the branch the environment created.
 
+## Borrowed from other projects (reviewed from public pages and READMEs; no code copied)
+Reviewed: a closed-loop Obsidian planner write-up (scheduled Claude run + "DayWatch" file watcher), `obsidian-claude-pkm`, `work-buddy`.
+Not reviewed in depth: the "Daily Planner" skill, Iantha, and the paid planners (Motion, Reclaim, Morgen), which are not open source or were only seen in summaries.
+
+**Taken**
+- **A real watcher** (`scripts/watch.py`, from the DayWatch idea): re-reads the vault each tick so edits take effect at once, fires "leave by / starting soon", and tells you what you should be doing if started mid-block. Plus what the write-up did not describe: persistent once-only state, quiet hours, and pluggable notifiers (stdout, desktop, command). This closes the gap of the notifier being only documented. Stdlib polling, no dependencies, no tray UI.
+- **Evening shutdown with carry-over** (from the pkm daily routines): new `rollover` event. Unfinished flexible blocks are proposed for the next days, droppables skipped, meals and anchors untouched; always needs approval.
+- **Morning / midday / shutdown routines** as plain markdown in `skill/rules/routines.md`, tied to the existing rules instead of a separate command set.
+- **One focus per week** (pkm's "ONE Big Thing", reduced): a line in the weekly review; the morning routine protects a block for it. Markdown only.
+- **"Often skipped" in the weekly review** (the write-up's "move the block you keep skipping"): titles skipped or moved 2+ times are listed with a reschedule-or-drop prompt. Surfaced, never auto-changed.
+- **Approval gate** (work-buddy): already how we work, so only reinforced: shutdown carry-over and sick day require a one-word OK.
+
+**Deliberately left out**
+- Goal cascade (3-year to daily), monthly reviews, agent teams, and the "productivity coach" style (pkm): a different product; would bloat the portable core.
+- SQLite stores, MCP gateway, dashboard, tray icon, PWA, Telegram approvals (work-buddy): breaks "vault is the source of truth, no database".
+- Google Calendar sync and a bundled Cowork schedule (write-up): needs credentials and accounts; the `.ics` export and a documented scheduled "plan my day" run cover it.
+- Git auto-commit on every write (pkm): `.lifeplan/history/` already keeps previous versions; auto-committing a private vault is the user's call.
+- Auto-rescheduling skipped blocks: against "never a big decision without approval".
+- Copying any code or text: only ideas, to keep the MIT licence clean (work-buddy is GPL-3.0).
+
 ## What was verified by what
 See `tests/REPORT.md`. Short version: all rules are verified through the code reference implementation. **No LLM was run**: the `claude` CLI in the build container was not signed in. `tests/run_scenarios_llm.py` is written for that but has never been executed, so treat it as untested.
 
