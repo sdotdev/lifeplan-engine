@@ -1,0 +1,37 @@
+{
+  "name": "06-new-deadline-spills-to-tomorrow",
+  "description": "An essay due Friday evening; tonight is full, so it is scheduled tomorrow morning, before the deadline.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "18:30",
+      "message": "essay due Friday at 6pm, needs about 3 hours",
+      "event": {
+        "type": "add",
+        "title": "Write essay",
+        "duration": 180,
+        "category": "study",
+        "due": "2026-03-13 18:00"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "fits": true,
+        "scheduled": [
+          [
+            "Write essay",
+            "2026-03-12"
+          ]
+        ]
+      }
+    }
+  ],
+  "final": {
+    "day_blocks": {
+      "2026-03-12": {
+        "Write essay": "08:00-11:00"
+      }
+    }
+  }
+}

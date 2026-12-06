@@ -1,0 +1,36 @@
+{
+  "name": "04-new-errand-needs-travel-time",
+  "description": "A new errand at the shop: travel buffer is added and later blocks keep theirs.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:30",
+      "message": "I need to pick up a parcel at the shop, 30 minutes, not before 2pm",
+      "event": {
+        "type": "add",
+        "title": "Pick up parcel",
+        "duration": 30,
+        "location": "Shop",
+        "earliest": "14:00",
+        "category": "errand"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "added": {
+          "Pick up parcel": "14:15-14:45"
+        }
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Pick up parcel": "14:15-14:45",
+      "Gym": "16:00-17:00"
+    },
+    "travel_buffer": {
+      "Pick up parcel": 15
+    }
+  }
+}

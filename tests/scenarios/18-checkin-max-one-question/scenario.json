@@ -1,0 +1,18 @@
+{
+  "name": "18-checkin-max-one-question",
+  "description": "Yesterday had two overruns and an unfinished block. Exactly one skippable question is chosen (the biggest overrun) and it is never duplicated.",
+  "kind": "checkin",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "08:00",
+      "message": "(morning)",
+      "event": null,
+      "checkin": true,
+      "expect": {
+        "question_contains": "Gym",
+        "question_count": 1
+      }
+    }
+  ]
+}

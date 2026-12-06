@@ -1,0 +1,25 @@
+{
+  "name": "17-overrun-pushes-block-to-tomorrow",
+  "description": "Dinner runs 3h over, so Study cannot fit before bed. Offer to defer it to tomorrow (recommended) or park it in the inbox.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "18:45",
+      "message": "dinner with friends is running 3 hours long",
+      "event": {
+        "type": "extend",
+        "block": "Dinner",
+        "minutes": 180
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "fits": false,
+        "options": 2,
+        "recommended_first": true,
+        "label_contains": "Defer"
+      }
+    }
+  ]
+}

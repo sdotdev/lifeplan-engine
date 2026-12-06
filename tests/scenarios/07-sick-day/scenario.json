@@ -1,0 +1,47 @@
+{
+  "name": "07-sick-day",
+  "description": "'I'm sick' at 8am: anchors untouched and flagged, gym/droppables dropped, flexible work deferred, meals kept. Needs approval.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "08:00",
+      "message": "I'm sick today",
+      "event": {
+        "type": "sick"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "dropped": [
+          "Gym",
+          "Reading",
+          "Wind-down"
+        ],
+        "deferred": [
+          [
+            "Homework",
+            "2026-03-12"
+          ],
+          [
+            "Study",
+            "2026-03-12"
+          ]
+        ],
+        "attention_count": 2
+      },
+      "approve": true
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Lecture": "09:00-10:30",
+      "Team meeting": "13:00-14:00",
+      "Lunch": "12:00-12:45"
+    },
+    "statuses": {
+      "Gym": "skipped",
+      "Homework": "moved"
+    }
+  }
+}

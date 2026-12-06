@@ -1,0 +1,27 @@
+{
+  "name": "10-auto-boundary-shift-over-30-asks",
+  "description": "Gym runs 55 min long; Dinner would slide 35 min, above the 30 min auto-apply limit, so ask first.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "17:00",
+      "message": "gym is running 55 minutes long",
+      "event": {
+        "type": "extend",
+        "block": "Gym",
+        "minutes": 55
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "moved": {
+          "Dinner": "18:05"
+        },
+        "reasons_contain": [
+          "shifts 35"
+        ]
+      }
+    }
+  ]
+}

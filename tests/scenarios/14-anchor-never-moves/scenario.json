@@ -1,0 +1,31 @@
+{
+  "name": "14-anchor-never-moves",
+  "description": "A call requested during the lecture is placed after it; the anchor stays put.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "08:30",
+      "message": "call the family at 10, 20 minutes",
+      "event": {
+        "type": "add",
+        "title": "Call family",
+        "duration": 20,
+        "start": "10:00",
+        "category": "social"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "added": {
+          "Call family": "10:30-10:50"
+        }
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Lecture": "09:00-10:30"
+    }
+  }
+}

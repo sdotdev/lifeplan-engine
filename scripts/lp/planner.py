@@ -1,0 +1,904 @@
+"""Deterministic replanning helpers: the rules in skill/rules/replanning.md as code.
+
+An LLM agent following the markdown rules should produce plans that satisfy the
+same invariants; this module is the reference implementation the tests exercise.
+"""
+import datetime as dt
+import re
+
+from .model import Block, InboxItem, Vault
+from .util import DAY, fmt_time, parse_time, round_up
+
+AUTO_MAX_SHIFT = 30   # minutes; larger shifts need approval
+HORIZON_DAYS = 7      # how far ahead blocks may be deferred
+STEP = 5              # placement granularity in minutes
+
+
+class Option:
+    def __init__(self, label, description, days, changes, recommended=False,
+                 inbox_add=None):
+        self.label, self.description, self.days = label, description, days
+        self.changes, self.recommended = changes, recommended
+        self.inbox_add = inbox_add or []
+
+
+class Result:
+    def __init__(self):
+        self.kind = "plan"            # plan | clarify | nochange
+        self.fits = True
+        self.auto_apply = False
+        self.reasons = []             # why approval is needed
+        self.summary = ""             # short "what moved and why"
+        self.changes = []             # log lines for the day note
+        self.days = {}                # date -> Day (new versions)
+        self.before = {}              # date -> Day (versions before)
+        self.options = []             # for can't-fit / conflicts
+        self.question = None
+        self.inbox_add = []           # InboxItem to append
+        self.inbox_done = []          # titles scheduled from the inbox
+        self.attention = []           # things only the user can do
+        self.moved = []               # (title, old_start, new_start)
+        self.dropped = []             # titles cut
+        self.deferred = []            # (title, date): existing blocks pushed to another day
+        self.scheduled = []           # (title, date): new items placed on a later day
+
+    @property
+    def needs_approval(self):
+        return self.kind == "plan" and not self.auto_apply
+
+
+# ---------------------------------------------------------------- placement
+def occupancy(profile, blocks):
+    """Sorted [(start, end, effective_location)] incl. a virtual 'at home until wake'."""
+    occ, last = [], profile.home
+    items = sorted((b for b in blocks if b.active and b.category != "sleep" and b.end > b.start),
+                   key=lambda b: (b.eff_start, b.eff_end))
+    out = [(0, profile.wake, profile.home)]
+    for b in items:
+        loc = b.location or last
+        last = loc
+        out.append((b.eff_start, b.eff_end, loc))
+    return out
+
+
+def find_slot(profile, occ, dur, lower, upper, loc="", step=STEP):
+    t = round_up(max(lower, profile.wake), step)
+    while t + dur <= upper:
+        end = t + dur
+        ok, pred, succ = True, None, None
+        for s, e, l in occ:
+            if s < end and e > t:
+                ok = False
+                break
+            if e <= t and (pred is None or e >= pred[1]):
+                pred = (s, e, l)
+            if s >= end and (succ is None or s < succ[0]):
+                succ = (s, e, l)
+        if ok:
+            pl = pred[2] if pred else profile.home
+            cl = loc or pl
+            if loc and pred and t - pred[1] < profile.travel(pl, loc):
+                ok = False
+            if ok and succ and succ[0] - end < profile.travel(cl, succ[2]):
+                ok = False
+        if ok:
+            return t
+        t += step
+    return None
+
+
+def fix_travel_buffers(profile, blocks, now=0):
+    """Set travel_buffer on non-anchor planned blocks from the profile."""
+    last = profile.home
+    for b in sorted((x for x in blocks if x.active and x.category != "sleep"),
+                    key=lambda b: (b.eff_start, b.eff_end)):
+        if b.location:
+            if b.tier != "ANCHOR" and b.status == "planned" and b.start >= now:
+                b.travel_buffer = profile.travel(last, b.location)
+            last = b.location
+
+
+def _mk_block(item, start):
+    b = Block(start, start + item["duration"], item["title"], item.get("tier", "FLEXIBLE"), 0,
+              "planned", location=item.get("location", ""), category=item.get("category", ""),
+              **{"with": item.get("with", ""), "note": item.get("note", "")})
+    return b
+
+
+class Solve:
+    def __init__(self):
+        self.blocks = []     # final list
+        self.failed = []     # Blocks (existing) or dict-items (new) that could not be placed
+        self.dropped = []    # droppable blocks cut
+        self.moved = []      # (old Block, new Block)
+        self.placed_new = []  # new Blocks
+
+
+def _place_flex(profile, blocks, flex, now, upper):
+    """Slide FLEXIBLE blocks later (never earlier) into the first slot that fits."""
+    blocks, failed, moved = list(blocks), [], []
+    for f in flex:
+        t = find_slot(profile, occupancy(profile, blocks), f.duration, max(f.start, now), upper, f.location)
+        if t is None:
+            failed.append(f)
+            continue
+        nf = f.copy()
+        nf.start, nf.end = t, t + f.duration
+        blocks.append(nf)
+        if t != f.start:
+            moved.append((f, nf))
+    return blocks, failed, moved
+
+
+def _candidates(profile, blocks, item, lower, upper):
+    occ, out, t = occupancy(profile, blocks), [], lower
+    while True:
+        s = find_slot(profile, occ, item["duration"], t, upper, item.get("location", ""))
+        if s is None:
+            return out
+        out.append(s)
+        t = s + STEP
+
+
+def solve_day(profile, blocks, now, new_items=(), cut_extra=(), allow_cut=True):
+    """Core algorithm (see rules/replanning.md).
+
+    1. ANCHORs, finished/started blocks never move.
+    2. New items are placed first, each in the slot that disturbs the day least
+       (fewest blocks that cannot be re-placed, then least total shift, then earliest).
+    3. FLEXIBLE blocks slide later around them (travel time and sleep respected).
+    4. DROPPABLE blocks are cut only if that is the only way everything else fits
+       (latest first); a droppable that merely collides is moved if possible.
+    """
+    blocks = [b.copy() for b in blocks]
+    movable = lambda b: b.status == "planned" and b.tier != "ANCHOR" and b.start >= now
+    frozen = [b for b in blocks if not movable(b)]
+    cut_titles = set(cut_extra)
+    flex_all = sorted((b for b in blocks if movable(b) and b.tier == "FLEXIBLE"), key=lambda b: b.start)
+    extra_cut = [b for b in flex_all if b.title in cut_titles]
+    flex = [b for b in flex_all if b.title not in cut_titles]
+    drops = sorted((b for b in blocks if movable(b) and b.tier == "DROPPABLE"), key=lambda b: b.start)
+    cut_order = sorted(drops, key=lambda b: -b.start)
+    upper = profile.sleep
+    frozen_active = [b for b in frozen if b.active]
+
+    first = None
+    for k in range(len(cut_order) + 1 if allow_cut else 1):
+        cut = {id(b) for b in cut_order[:k]}
+        kept = [d for d in drops if id(d) not in cut]
+        out = Solve()
+        fixed, late = list(frozen_active), []
+        for d in kept:
+            clash = any(d.start < f.eff_end and d.end > f.eff_start for f in frozen_active)
+            (late if clash else fixed).append(d)
+        chosen = []
+        for item in new_items:
+            lower = max(now, item.get("earliest", 0))
+            if item.get("start") is not None:
+                lower = max(item["start"], now)
+            up = min(upper, item.get("latest_end", upper))
+            cands = _candidates(profile, fixed + chosen, item, lower, up)
+            if item.get("start") is not None:
+                cands = cands[:1]  # a requested time: take the nearest feasible slot
+            best = None
+            for t in cands:
+                nb = _mk_block(item, t)
+                _, failed, moved = _place_flex(profile, fixed + chosen + [nb], flex, now, upper)
+                cost = (len(failed), sum(abs(n.start - o.start) for o, n in moved), t)
+                if best is None or cost < best[0]:
+                    best = (cost, nb)
+            if best is None:
+                out.failed.append(item)
+                continue
+            chosen.append(best[1])
+            out.placed_new.append(best[1])
+        placed, failed, moved = _place_flex(profile, fixed + chosen, flex, now, upper)
+        out.failed += failed
+        out.moved += moved
+        for d in late:
+            t = find_slot(profile, occupancy(profile, placed), d.duration, max(d.start, now), upper, d.location)
+            if t is None:
+                cut.add(id(d))
+                continue
+            nd = d.copy()
+            nd.start, nd.end = t, t + d.duration
+            placed.append(nd)
+            if t != d.start:
+                out.moved.append((d, nd))
+        out.dropped = [b for b in drops if id(b) in cut]
+        for b in out.dropped:
+            c = b.copy()
+            c.status, c.extra["note"] = "skipped", "dropped to make room"
+            placed.append(c)
+        for b in extra_cut:
+            c = b.copy()
+            c.status, c.extra["note"] = "skipped", "back to inbox"
+            placed.append(c)
+        out.blocks = _dedupe(placed, [b for b in frozen if not b.active])
+        if first is None:
+            first = out
+        if not out.failed:
+            return out
+    return first  # nothing worked: report the attempt that cuts nothing
+
+
+def _dedupe(blocks, inactive):
+    seen, res = set(), []
+    for b in list(blocks) + list(inactive):
+        if id(b) not in seen:
+            seen.add(id(b))
+            res.append(b)
+    return res
+
+
+def anchor_conflicts(blocks, profile=None):
+    """Pairs of immovable active blocks that overlap (or leave too little travel time)."""
+    fixed = sorted((b for b in blocks if b.active and (b.tier == "ANCHOR" or b.status == "done")),
+                   key=lambda b: b.eff_start)
+    out = []
+    for i, a in enumerate(fixed):
+        for b in fixed[i + 1:]:
+            if b.eff_start < a.eff_end and b.eff_end > a.eff_start:
+                out.append((a, b))
+        if profile and i + 1 < len(fixed):
+            nxt = fixed[i + 1]
+            if (a.location and nxt.location and a.tier == "ANCHOR" or nxt.tier == "ANCHOR") and \
+                    nxt.eff_start - a.eff_end < profile.travel(a.location, nxt.location) and \
+                    (a, nxt) not in out and nxt.eff_start >= a.eff_end:
+                out.append((a, nxt))
+    return out
+
+
+# ---------------------------------------------------------------- spill
+def spill(vault, work, items, after, due=None, horizon=HORIZON_DAYS):
+    """Place items (dicts) on days after `after`. Returns (placed[(item, date, start)], unplaced)."""
+    placed, unplaced = [], list(items)
+    for n in range(1, horizon + 1):
+        d = after + dt.timedelta(days=n)
+        if due and d > due[0]:
+            break
+        day = work.day(d)
+        remaining = []
+        for it in unplaced:
+            occ = occupancy(vault.profile, day.blocks)
+            up = vault.profile.sleep
+            if due and d == due[0] and due[1] is not None:
+                up = min(up, due[1])
+            t = find_slot(vault.profile, occ, it["duration"], vault.profile.wake + vault.profile.morning_buffer, up, it.get("location", ""))
+            if t is None:
+                remaining.append(it)
+                continue
+            b = _mk_block(it, t)
+            day.blocks.append(b)
+            fix_travel_buffers(vault.profile, day.blocks, 0)
+            placed.append((it, d, t))
+        unplaced = remaining
+        if not unplaced:
+            break
+    return placed, unplaced
+
+
+class Work:
+    """Working copies of day notes, loaded lazily."""
+
+    def __init__(self, vault):
+        self.vault, self._days, self._orig = vault, {}, {}
+
+    def day(self, date):
+        if date not in self._days:
+            d = self.vault.load_day(date)
+            self._orig[date] = d.copy()
+            self._days[date] = d
+            d.blocks = [b.copy() for b in d.blocks]
+        return self._days[date]
+
+    @property
+    def touched(self):
+        return self._days
+
+    def original(self, date):
+        self.day(date)
+        return self._orig[date]
+
+
+def block_to_item(b):
+    return {"title": b.title, "duration": b.duration, "tier": b.tier if b.tier != "ANCHOR" else "FLEXIBLE",
+            "category": b.category, "location": b.location, "with": b.with_, "note": "moved from another day"}
+
+
+# ---------------------------------------------------------------- events
+def _find_block(day, title, only_planned=True):
+    """Find a block by title substring; planned ones win, then done ones."""
+    t = title.lower()
+    cands = [b for b in day.blocks if t in b.title.lower() and b.status in ("planned", "done")]
+    cands.sort(key=lambda b: b.status != "planned")
+    return cands[0] if cands else None
+
+
+def _adjusted_duration(vault, item):
+    mult = vault.multiplier(item.get("category", ""))
+    if mult != 1.0 and not item.get("exact"):
+        d = round_up(item["duration"] * mult, 5)
+        item["note"] = (item.get("note", "") + f" estimate x{mult:g} from history").strip()
+        item["duration"] = d
+    return item
+
+
+def replan(vault, date, now, event):
+    """Apply one event to the vault's plan *in memory*. Returns a Result.
+
+    event keys by type:
+      extend   block, minutes
+      add      title, duration, [tier, category, location, with, earliest, start, due]
+      free_time from, to           (fill with inbox items)
+      cancel   block [, fill]
+      sick     [from, days]
+      unclear  (needs one clarifying question)
+    """
+    if isinstance(now, str):
+        now = parse_time(now)
+    typ = event.get("type")
+    res = Result()
+    work = Work(vault)
+    prof = vault.profile
+    day = work.day(date)
+
+    if typ == "unclear":
+        res.kind = "clarify"
+        res.question = event.get("question") or "What changed - did something take longer, get cancelled, or is something new?"
+        res.summary = "Not enough detail to re-plan. Plan left unchanged. Question: " + res.question
+        res.auto_apply = True
+        return res
+
+    new_items, cause = [], ""
+    if typ == "extend":
+        b = _find_block(day, event["block"])
+        if b is None:
+            return _clarify(res, f"I can't find a block like '{event['block']}' today. Which one?")
+        new_end = b.eff_end + int(event["minutes"])
+        b.extra["actual"] = f"{fmt_time(b.eff_start)}-{fmt_time(new_end)}"
+        cause = f"'{b.title}' ran {event['minutes']} min long"
+        if b.tier == "ANCHOR":
+            conflicts = [(a, c) for a, c in anchor_conflicts(day.blocks, prof) if b in (a, c)]
+            if conflicts:
+                return _anchor_conflict_options(vault, work, res, date, now, b, conflicts, int(event["minutes"]))
+    elif typ == "add":
+        item = dict(event)
+        item.setdefault("tier", "FLEXIBLE")
+        for k in ("earliest", "start"):
+            if isinstance(item.get(k), str):
+                item[k] = parse_time(item[k])
+        item = _adjusted_duration(vault, item)
+        due = _parse_due(item.get("due"))
+        cause = f"new item '{item['title']}'"
+        if item["tier"] == "ANCHOR" and item.get("start") is not None:
+            nb = _mk_block(item, item["start"])
+            day.blocks.append(nb)
+            conflicts = [c for c in anchor_conflicts(day.blocks, prof) if nb in c]
+            gap = _gap_violation(prof, day.blocks, nb)
+            if conflicts or gap:
+                day.blocks.remove(nb)
+                item["tier"] = "FLEXIBLE"
+                item["earliest"] = item["start"]
+                item.pop("start")
+                return _options_for_failure(vault, res, date, now, [b.copy() for b in day.blocks], [item], [], cause, forced=True,
+                                            why=f"'{item['title']}' can't go at {fmt_time(nb.start)} (it collides with an anchor or travel time)")
+            res.changes.append(f"{fmt_time(now)} Added anchor '{nb.title}' {fmt_time(nb.start)}-{fmt_time(nb.end)}.")
+            new_items = []
+        elif due and due[0] > date:
+            new_items = [item]
+            item["_due"] = due
+        else:
+            if due and due[1] is not None:
+                item["latest_end"] = due[1]
+            new_items = [item]
+    elif typ in ("free_time", "cancel"):
+        return _fill_window(vault, work, res, date, now, event)
+    elif typ == "sick":
+        return _sick(vault, work, res, date, now, event)
+    else:
+        return _clarify(res, f"I don't know how to handle event type {typ!r}.")
+
+    # place the new item(s) (today first)
+    today_items = [i for i in new_items]
+    for i in today_items:
+        if "_due" in i:  # due later than today: still try today first
+            i["latest_end"] = prof.sleep
+    sol = solve_day(prof, day.blocks, now, today_items)
+    spilled_new = []
+    if any("_due" in i for i in today_items) and (sol.failed or sol.dropped or sol.moved):
+        # due later: do not disturb today, find room on a later day instead
+        sol = solve_day(prof, day.blocks, now, [])
+        placed, un = spill(vault, work, today_items, date, due=today_items[0]["_due"])
+        if not un:
+            spilled_new = placed
+        else:
+            return _options_for_failure(vault, res, date, now, [b.copy() for b in day.blocks], un, [], cause)
+    if sol.failed:
+        # items with a later due date may spill; others -> options
+        later = [i for i in sol.failed if isinstance(i, dict) and "_due" in i]
+        if later and len(later) == len(sol.failed):
+            placed, un = spill(vault, work, later, date, due=later[0]["_due"])
+            if not un:
+                spilled_new = placed
+                sol.failed = []
+            else:
+                return _options_for_failure(vault, res, date, now, [b.copy() for b in day.blocks], un, [], cause)
+        else:
+            fx = [f for f in sol.failed]
+            return _options_for_failure(vault, res, date, now, [b.copy() for b in day.blocks],
+                                        [f for f in fx if isinstance(f, dict)],
+                                        [f for f in fx if isinstance(f, Block)], cause)
+    return _finish_success(vault, work, res, date, now, day, sol, cause, spilled_new)
+
+
+def _clarify(res, q):
+    res.kind = "clarify"
+    res.question = q
+    res.summary = "Plan left unchanged. Question: " + q
+    res.auto_apply = True
+    return res
+
+
+def _parse_due(s):
+    if not s:
+        return None
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?", str(s))
+    if not m:
+        return None
+    return dt.date.fromisoformat(m.group(1)), (parse_time(m.group(2)) if m.group(2) else None)
+
+
+def _gap_violation(profile, blocks, nb):
+    occ = occupancy(profile, [b for b in blocks if b is not nb])
+    return find_slot(profile, occ, nb.duration, nb.start, nb.start + nb.duration, nb.location) is None
+
+
+def _finish_success(vault, work, res, date, now, day, sol, cause, spilled_new=()):
+    prof = vault.profile
+    day.blocks = sol.blocks
+    fix_travel_buffers(prof, day.blocks, now)
+    for nb in sol.placed_new:
+        res.changes.append(f"{fmt_time(now)} Added '{nb.title}' {fmt_time(nb.start)}-{fmt_time(nb.end)}"
+                           f" ({cause}).")
+    for it, d, t in spilled_new:
+        res.scheduled.append((it["title"], d))
+        res.changes.append(f"{fmt_time(now)} Scheduled '{it['title']}' on {d.isoformat()} "
+                           f"{fmt_time(t)}-{fmt_time(t + it['duration'])} (does not fit today; due in time).")
+    for old, new in sol.moved:
+        res.moved.append((new.title, old.start, new.start))
+        res.changes.append(f"{fmt_time(now)} '{new.title}' {fmt_time(old.start)}-{fmt_time(old.end)} -> "
+                           f"{fmt_time(new.start)}-{fmt_time(new.end)} ({new.start - old.start:+d} min): "
+                           f"{cause}; flexible blocks slide later, travel and sleep preserved.")
+    for d in sol.dropped:
+        res.dropped.append(d.title)
+        res.changes.append(f"{fmt_time(now)} Dropped '{d.title}' (droppable, cut to make room for {cause}).")
+    return _assess(vault, work, res, date, cause)
+
+
+def _assess(vault, work, res, date, cause):
+    res.days = {d: dy for d, dy in work.touched.items()}
+    res.before = {d: work.original(d) for d in res.days}
+    # keep only days that actually changed
+    for d in list(res.days):
+        res.days[d].set_blocks(res.days[d].blocks)
+        if res.days[d].text() == res.before[d].text():
+            del res.days[d]
+            del res.before[d]
+    reasons = []
+    if res.dropped:
+        reasons.append("cuts block(s): " + ", ".join(res.dropped) + " (not reversible without re-planning)")
+    if res.deferred:
+        reasons.append("moves item(s) to another day: " + ", ".join(f"{t} -> {d}" for t, d in res.deferred))
+    for title, old, new in res.moved:
+        if abs(new - old) > AUTO_MAX_SHIFT:
+            reasons.append(f"'{title}' shifts {abs(new - old)} min (limit {AUTO_MAX_SHIFT})")
+    for d, dy in res.days.items():
+        old = {b.key(): b for b in res.before[d].blocks}
+        for k, b in old.items():
+            if b.tier == "ANCHOR":
+                nb = next((x for x in dy.blocks if x.key() == k), None)
+                if nb is None or (nb.end, nb.tier, nb.location) != (b.end, b.tier, b.location):
+                    reasons.append(f"touches anchor '{b.title}'")
+        for b in dy.blocks:
+            if b.with_ and b.status == "planned" and (b.key() not in old or
+                                                      old[b.key()].start != b.start):
+                reasons.append(f"involves other people ('{b.title}' with {b.with_})")
+    res.reasons = sorted(set(reasons))
+    res.auto_apply = not res.reasons
+    res.summary = _summary(res, cause)
+    return res
+
+
+def _summary(res, cause):
+    bits = []
+    if res.moved:
+        bits.append("moved " + ", ".join(f"{t} {fmt_time(o)}->{fmt_time(n)}" for t, o, n in res.moved))
+    if res.dropped:
+        bits.append("dropped " + ", ".join(res.dropped))
+    if res.deferred:
+        bits.append("deferred " + ", ".join(f"{t} to {d}" for t, d in res.deferred))
+    if res.scheduled:
+        bits.append("scheduled " + ", ".join(f"{t} on {d}" for t, d in res.scheduled))
+    if res.inbox_done:
+        bits.append("scheduled from inbox: " + ", ".join(res.inbox_done))
+    for c in res.changes:
+        if "Added" in c and "Added" not in " ".join(bits):
+            bits.insert(0, "added item")
+            break
+    what = "; ".join(bits) or "no other blocks needed to move"
+    tail = "Applied automatically." if res.auto_apply else "Needs your OK: " + "; ".join(res.reasons) + ". Reply 'ok' to apply."
+    return f"{cause}: {what}. {tail}"
+
+
+# ---------------------------------------------------------------- failure options
+def _inbox_item_from(it, note):
+    kv = {"duration": it["duration"]}
+    if it.get("category"):
+        kv["category"] = it["category"]
+    kv["note"] = note
+    return InboxItem(it["title"], kv)
+
+
+def _options_for_failure(vault, res, date, now, base_blocks, new_failed, old_failed, cause,
+                         why=None, forced=False):
+    """Build two options (recommended first) for something that cannot fit.
+
+    base_blocks: today's blocks including facts already true (e.g. an overrun).
+    new_failed: new items (dicts) that did not fit; old_failed: existing Blocks that did not.
+    """
+    prof = vault.profile
+    res.kind, res.fits, res.auto_apply = "plan", False, False
+    names = [i["title"] for i in new_failed] + [b.title for b in old_failed]
+    free = _free_minutes(prof, base_blocks, now)
+    res.reasons = ["does not fit before bedtime without cutting something"]
+    msg = why or f"'{', '.join(names)}' does not fit today ({free} min free between now and bedtime)"
+    stamp = fmt_time(now)
+
+    def fresh():
+        w = Work(vault)
+        d = w.day(date)
+        d.blocks = [b.copy() for b in base_blocks]
+        return w, d
+
+    def finish(w, d, label, desc, changes, inbox=()):
+        fix_travel_buffers(prof, d.blocks, now)
+        return Option(label, desc, dict(w.touched), changes, inbox_add=list(inbox))
+
+    def settle(w, d, changes, new_items, spill_new, allow_cut=False):
+        """Solve today with `new_items`; spill/park what still fails. Returns (failed_old, failed_new)."""
+        sol = solve_day(prof, d.blocks, now, new_items, allow_cut=allow_cut)
+        d.blocks = sol.blocks
+        for nb in sol.placed_new:
+            changes.append(f"{stamp} Added '{nb.title}' {fmt_time(nb.start)}-{fmt_time(nb.end)}.")
+        for old, new in sol.moved:
+            changes.append(f"{stamp} '{new.title}' {fmt_time(old.start)} -> {fmt_time(new.start)}.")
+        for dr in sol.dropped:
+            changes.append(f"{stamp} Dropped '{dr.title}' (droppable).")
+        return [x for x in sol.failed if isinstance(x, Block)], [x for x in sol.failed if isinstance(x, dict)]
+
+    def park(d, blocks, status, note):
+        for b in blocks:
+            c = b.copy()
+            c.status, c.extra["note"] = status, note
+            d.blocks.append(c)
+
+    cands = []
+
+    # ---- defer: nothing is lost, it just happens on a later day
+    def build_defer():
+        w, d = fresh()
+        changes = []
+        old_f, _ = settle(w, d, changes, [], False)
+        items = [dict(i) for i in new_failed] + [block_to_item(b) for b in old_f]
+        due = _parse_due(new_failed[0].get("due")) if new_failed and len(new_failed) == len(items) else None
+        placed, un = spill(vault, w, items, date, due=due)
+        if un:
+            return None
+        for i, dd, t in placed:
+            changes.append(f"{stamp} '{i['title']}' deferred to {dd.isoformat()} {fmt_time(t)} (did not fit today).")
+        park(d, old_f, "moved", "deferred to a later day")
+        return finish(w, d, "Defer to a later day",
+                      f"Keep today as planned; move {', '.join(names)} to the next free slot on a later day. Nothing is lost.",
+                      changes)
+    cands.append(build_defer)
+
+    # ---- partial: do the biggest chunk that fits, park the rest
+    def build_partial():
+        if not new_failed or len(new_failed) != 1 or old_failed:
+            return None
+        item = new_failed[0]
+        for chunk in range(round_up(item["duration"], 15) - 15, 29, -15):
+            w, d = fresh()
+            changes = []
+            part = dict(item, duration=chunk, title=item["title"] + " (part 1)")
+            old_f, new_f = settle(w, d, changes, [part], False)
+            if old_f or new_f:
+                continue
+            rest = item["duration"] - chunk
+            inbox = [_inbox_item_from(dict(item, duration=rest, title=item["title"] + " (rest)"), "remaining after partial block")]
+            changes.append(f"{stamp} '{item['title']}': {chunk} min today, {rest} min parked in the inbox.")
+            return finish(w, d, f"Do {chunk} min now, park the rest",
+                          f"Schedule the biggest block that fits ({chunk} min) and park the remaining {rest} min in the inbox.",
+                          changes, inbox)
+        return None
+    cands.append(build_partial)
+
+    # ---- swap: cut the latest flexible blocks (to inbox) to make room
+    def build_swap():
+        if not new_failed or forced:
+            return None
+        order = [b for b in sorted((b for b in base_blocks if b.status == "planned" and b.tier == "FLEXIBLE"
+                                    and b.start >= now), key=lambda b: -b.start)]
+        for n in range(1, len(order) + 1):
+            cut = order[:n]
+            w, d = fresh()
+            changes = []
+            sol = solve_day(prof, d.blocks, now, [dict(i) for i in new_failed], cut_extra=[b.title for b in cut],
+                            allow_cut=False)
+            if sol.failed:
+                continue
+            d.blocks = sol.blocks
+            for b in cut:
+                changes.append(f"{stamp} '{b.title}' cut to the inbox to make room.")
+            for nb in sol.placed_new:
+                changes.append(f"{stamp} Added '{nb.title}' {fmt_time(nb.start)}-{fmt_time(nb.end)}.")
+            for old, new in sol.moved:
+                changes.append(f"{stamp} '{new.title}' {fmt_time(old.start)} -> {fmt_time(new.start)}.")
+            names_cut = ", ".join(b.title for b in cut)
+            return finish(w, d, f"Make room by cutting {names_cut}",
+                          f"Move {names_cut} to the inbox so {', '.join(names)} fits today.", changes,
+                          [_inbox_item_from(block_to_item(b), "cut for a new item") for b in cut])
+        return None
+    cands.append(build_swap)
+
+    # ---- inbox: leave today as is, park what does not fit
+    def build_inbox():
+        w, d = fresh()
+        changes = []
+        old_f, _ = settle(w, d, changes, [], False)
+        park(d, old_f, "skipped", "back to inbox")
+        for b in old_f:
+            changes.append(f"{stamp} '{b.title}' sent back to the inbox (did not fit).")
+        for i in new_failed:
+            changes.append(f"{stamp} '{i['title']}' kept in the inbox, not scheduled.")
+        items = [_inbox_item_from(i, "did not fit; reschedule") for i in new_failed]
+        items += [_inbox_item_from(block_to_item(b), "did not fit; reschedule") for b in old_f]
+        return finish(w, d, "Keep it in the inbox",
+                      f"Leave today as planned and park {', '.join(names)} in the inbox to schedule later.",
+                      changes, items)
+    cands.append(build_inbox)
+
+    if forced:  # new anchor collided: book at the next free time instead
+        def build_next():
+            w, d = fresh()
+            changes = []
+            old_f, new_f = settle(w, d, changes, [dict(i) for i in new_failed], False)
+            if old_f or new_f:
+                return None
+            return finish(w, d, "Book at the next free time",
+                          f"Place {', '.join(names)} in the next free slot instead of the requested time.", changes)
+        cands.insert(0, build_next)
+
+    opts = []
+    for build in cands:
+        o = build()
+        if o is not None:
+            opts.append(o)
+        if len(opts) == 2:
+            break
+    if opts:
+        opts[0].recommended = True
+    res.options = opts
+    res.summary = (msg + ". What has to give: " + "; ".join(
+        f"[{n + 1}] {o.label}{' (recommended)' if o.recommended else ''}" for n, o in enumerate(opts))
+        + ". Reply 1 or 2.")
+    return res
+
+
+def _free_minutes(profile, blocks, now):
+    occ = occupancy(profile, blocks)
+    free, t = 0, max(now, profile.wake)
+    for s, e, _ in occ:
+        if e <= t:
+            continue
+        if s > t:
+            free += s - t
+        t = max(t, e)
+    if profile.sleep > t:
+        free += profile.sleep - t
+    return free
+
+
+def _anchor_conflict_options(vault, work, res, date, now, b, conflicts, minutes):
+    prof = vault.profile
+    res.kind, res.fits, res.auto_apply = "plan", False, False
+    res.reasons = ["the overrun collides with another anchor, which I never move"]
+    later = sorted({x.title for a, c in conflicts for x in (a, c) if x is not b})
+    orig = work.original(date)
+    # option 1: wrap up at the planned time (no change)
+    w1 = Work(vault)
+    d1 = w1.day(date)
+    o1 = Option("Wrap up on time",
+                f"Leave the day as planned and end '{b.title}' at its planned time; nothing moves.",
+                {date: d1}, [f"{fmt_time(now)} '{b.title}' overrun ignored: wrapped up on time to protect {', '.join(later)}."])
+    # option 2: skip the later anchor(s), reflow flexible blocks
+    w2 = Work(vault)
+    d2 = w2.day(date)
+    bb = _find_block(d2, b.title)
+    bb.extra["actual"] = f"{fmt_time(bb.eff_start)}-{fmt_time(bb.eff_end + minutes)}"
+    changes = []
+    for t in later:
+        x = _find_block(d2, t)
+        x.status = "skipped"
+        x.extra["note"] = f"skipped because {b.title} ran long"
+        changes.append(f"{fmt_time(now)} Anchor '{t}' skipped by choice because '{b.title}' ran {minutes} min long (people involved must be told).")
+    sol = solve_day(prof, d2.blocks, now, [])
+    d2.blocks = sol.blocks
+    fix_travel_buffers(prof, d2.blocks, now)
+    for old, new in sol.moved:
+        changes.append(f"{fmt_time(now)} '{new.title}' {fmt_time(old.start)} -> {fmt_time(new.start)}.")
+    o2 = Option("Skip " + ", ".join(later), f"Let '{b.title}' run over and skip {', '.join(later)} (you must tell the people involved).",
+                {date: d2}, changes)
+    o1.recommended = True
+    res.options = [o1, o2]
+    res.summary = (f"'{b.title}' running {minutes} min over collides with {', '.join(later)} (anchor). I never move anchors. "
+                   f"[1] {o1.label} (recommended); [2] {o2.label}. Reply 1 or 2.")
+    return res
+
+
+# ---------------------------------------------------------------- fill / sick
+def _fill_window(vault, work, res, date, now, event):
+    prof = vault.profile
+    day = work.day(date)
+    cause = "free time"
+    if event["type"] == "cancel":
+        b = _find_block(day, event["block"])
+        if b is None:
+            return _clarify(res, f"I can't find a block like '{event['block']}' today. Which one?")
+        b.status = "skipped"
+        b.extra["note"] = "cancelled"
+        lo, hi = max(now, b.start), b.end
+        cause = f"'{b.title}' was cancelled"
+        res.changes.append(f"{fmt_time(now)} '{b.title}' cancelled (recorded as skipped).")
+        if event.get("fill", True) is False:
+            return _assess(vault, work, res, date, cause)
+    else:
+        lo = parse_time(event["from"]) if event.get("from") else now
+        hi = parse_time(event["to"])
+        lo = max(lo, now)
+        cause = f"free time {fmt_time(lo)}-{fmt_time(hi)}"
+    items = sorted(vault.open_inbox(), key=lambda i: (i.due or "9999", i.duration))
+    for it in items:
+        d = {"title": it.title, "duration": it.duration, "category": it.category,
+             "tier": it.kv.get("tier", "FLEXIBLE"), "location": it.kv.get("location", ""), "with": it.kv.get("with", "")}
+        d = _adjusted_duration(vault, d)
+        occ = occupancy(prof, day.blocks)
+        t = find_slot(prof, occ, d["duration"], lo, hi, d["location"])
+        if t is None:
+            continue
+        nb = _mk_block(d, t)
+        day.blocks.append(nb)
+        res.inbox_done.append(it.title)
+        res.changes.append(f"{fmt_time(now)} Pulled '{it.title}' from the inbox into {fmt_time(t)}-{fmt_time(t + d['duration'])} ({cause}).")
+    fix_travel_buffers(prof, day.blocks, now)
+    if not res.inbox_done and event["type"] == "free_time":
+        res.kind = "nochange"
+        res.auto_apply = True
+        res.summary = f"{cause}: nothing in the inbox fits; plan unchanged. Take the break."
+        return res
+    return _assess(vault, work, res, date, cause)
+
+
+def _sick(vault, work, res, date, now, event):
+    prof = vault.profile
+    start = parse_time(event["from"]) if event.get("from") else now
+    ndays = int(event.get("days", 1))
+    last = date + dt.timedelta(days=ndays - 1)
+    to_defer = []
+    for n in range(ndays):
+        d = date + dt.timedelta(days=n)
+        day = work.day(d)
+        lo = start if n == 0 else 0
+        for b in day.blocks:
+            if b.status != "planned" or b.start < lo:
+                continue
+            if b.category == "meal":
+                continue  # you still eat on a sick day
+            if b.tier == "ANCHOR":
+                res.attention.append(f"{d.isoformat()} {fmt_time(b.start)} '{b.title}' is an anchor: I won't move it. "
+                                     "Tell the people involved or tell me to skip it.")
+            elif b.tier == "DROPPABLE" or b.category == "gym":
+                b.status = "skipped"
+                b.extra["note"] = "sick day"
+                res.dropped.append(b.title)
+                res.changes.append(f"{fmt_time(now)} '{b.title}' dropped (sick day).")
+            else:
+                to_defer.append((b, block_to_item(b)))
+                b.status = "moved"
+                b.extra["note"] = "sick day: deferred"
+    items = [i for _, i in to_defer]
+    placed, un = spill(vault, work, items, last)
+    for i, d, t in placed:
+        res.deferred.append((i["title"], d))
+        res.changes.append(f"{fmt_time(now)} '{i['title']}' deferred to {d.isoformat()} {fmt_time(t)} (sick day).")
+    for i in un:
+        res.inbox_add.append(_inbox_item_from(i, "sick day; reschedule"))
+        res.changes.append(f"{fmt_time(now)} '{i['title']}' sent to the inbox (sick day, no room soon).")
+    res.reasons = ["sick day: cuts and defers several blocks and anchors involve other people"]
+    res.days = {d: dy for d, dy in work.touched.items()}
+    res.before = {d: work.original(d) for d in res.days}
+    res.auto_apply = False
+    res.summary = ("Sick day: " + (f"deferred {len(res.deferred)} flexible block(s), " if res.deferred else "") +
+                   (f"dropped {len(res.dropped)} droppable block(s), " if res.dropped else "") +
+                   ("sent the rest to the inbox. " if res.inbox_add else "") +
+                   ("Anchors untouched: " + "; ".join(res.attention) + " " if res.attention else "") +
+                   "Needs your OK. Reply 'ok' to apply. Rest up.")
+    return res
+
+
+# ---------------------------------------------------------------- applying
+def apply_result(vault, res, option=None):
+    """Write a Result (or one of its options) into the vault files. Returns list of paths."""
+    if option is not None:
+        o = res.options[option - 1]
+        days, changes, inbox_add = o.days, o.changes, o.inbox_add
+        inbox_done = []
+    else:
+        days, changes, inbox_add, inbox_done = res.days, res.changes, res.inbox_add, res.inbox_done
+    written = []
+    first = True
+    for d, day in sorted(days.items()):
+        if first:
+            day.add_changes(changes)
+            first = False
+        day.set_blocks(day.blocks)
+        vault.snapshot(day)
+        day.save(vault.day_path(d))
+        written.append(vault.day_path(d))
+    _update_inbox(vault, inbox_add, inbox_done)
+    return written
+
+
+def _update_inbox(vault, add, done_titles):
+    path = vault.p("inbox.md")
+    lines = list(getattr(vault, "inbox_lines", []))
+    if not lines:
+        lines = ["# Inbox", ""]
+    out = []
+    for ln in lines:
+        m = re.match(r"^- \[ \] ([^|]+?)( \||$)", ln.strip())
+        if m and m.group(1).strip() in done_titles:
+            ln = ln.replace("- [ ]", "- [x]", 1)
+        out.append(ln)
+    while out and not out[-1].strip():
+        out.pop()
+    out += [i.to_line() for i in add]
+    if add or done_titles:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+
+
+# ---------------------------------------------------------------- interpret (fallback NL parser)
+def interpret(message, now=None, blocks=()):
+    """Tiny deterministic message->event parser. The skill relies on the LLM for real
+    language understanding; this keeps the portable core testable without one."""
+    m = message.strip()
+    low = m.lower()
+    mm = re.search(r"(?:my |the )?(.+?)\s+(?:is |was |ran |runs |went |running )?(?:running )?(\d+)\s*(?:min|mins|minutes)\s+(?:long|over|late)", low)
+    if mm:
+        return {"type": "extend", "block": mm.group(1).strip(), "minutes": int(mm.group(2))}
+    if re.search(r"\b(sick|ill|unwell|not feeling well)\b", low):
+        return {"type": "sick"}
+    mm = re.search(r"(?:my |the )?(.+?)\s+(?:got |was |is |has been )?cancel(?:l)?ed", low)
+    if mm:
+        return {"type": "cancel", "block": mm.group(1).strip()}
+    mm = re.search(r"(\d+)\s*(min|mins|minutes|hour|hours|h)\s+free", low)
+    if mm and now is not None:
+        n = int(mm.group(1)) * (60 if mm.group(2).startswith("h") else 1)
+        return {"type": "free_time", "to": fmt_time(parse_time(now) + n) if isinstance(now, str) else fmt_time(now + n)}
+    mm = re.search(r"(?:i )?need to (.+?)\s+(?:for\s+)?(\d+)\s*(min|mins|minutes|hour|hours|h)\b", low)
+    if mm:
+        n = int(mm.group(2)) * (60 if mm.group(3).startswith("h") else 1)
+        return {"type": "add", "title": mm.group(1).strip().capitalize(), "duration": n}
+    return {"type": "unclear"}

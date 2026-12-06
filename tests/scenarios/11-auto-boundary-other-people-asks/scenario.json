@@ -1,0 +1,27 @@
+{
+  "name": "11-auto-boundary-other-people-asks",
+  "description": "A study group (with other people) is pushed 15 min by the overrun: small, but involves others, so ask first.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:50",
+      "message": "meeting running 45 over",
+      "event": {
+        "type": "extend",
+        "block": "Team meeting",
+        "minutes": 45
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "moved": {
+          "Study group": "14:45"
+        },
+        "reasons_contain": [
+          "other people"
+        ]
+      }
+    }
+  ]
+}

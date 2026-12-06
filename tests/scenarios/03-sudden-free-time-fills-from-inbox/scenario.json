@@ -1,0 +1,32 @@
+{
+  "name": "03-sudden-free-time-fills-from-inbox",
+  "description": "Two hours free in the afternoon: pull inbox items in, groceries get travel time to the shop.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "14:00",
+      "message": "I suddenly have free time until 15:30",
+      "event": {
+        "type": "free_time",
+        "from": "14:00",
+        "to": "15:30"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "inbox_done": [
+          "Email landlord",
+          "Buy groceries"
+        ],
+        "moved": {}
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Email landlord": "14:00-14:20",
+      "Gym": "16:00-17:00"
+    }
+  }
+}

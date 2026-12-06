@@ -1,0 +1,20 @@
+{
+  "name": "13-vague-something-came-up",
+  "description": "'Something came up': ask exactly one question, change nothing.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "12:00",
+      "message": "something came up",
+      "event": null,
+      "interpret": true,
+      "expect": {
+        "kind": "clarify",
+        "auto_apply": true,
+        "question_count": 1,
+        "unchanged": true
+      }
+    }
+  ]
+}

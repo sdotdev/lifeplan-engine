@@ -1,0 +1,25 @@
+{
+  "name": "05-sleep-squeeze-cannot-eat-into-sleep",
+  "description": "A 2.5h task at 21:00 cannot fit before bedtime. Sleep is never sacrificed: two options, recommended first.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "21:00",
+      "message": "I need to finish my report tonight, about two and a half hours",
+      "event": {
+        "type": "add",
+        "title": "Finish report",
+        "duration": 150,
+        "category": "work"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "fits": false,
+        "options": 2,
+        "recommended_first": true
+      }
+    }
+  ]
+}

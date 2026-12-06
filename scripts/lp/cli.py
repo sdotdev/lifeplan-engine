@@ -1,0 +1,168 @@
+"""Command-line entry points. Each takes a vault path so one codebase serves
+vault-example and a private vault."""
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+
+from . import checkin as checkin_mod
+from . import ics as ics_mod
+from . import leakcheck, nudges as nudges_mod, planner, stats as stats_mod
+from .model import Day, Vault
+from .util import fmt_time, parse_time
+from .validate import has_errors, validate_vault
+
+
+def _today():
+    return dt.date.today()
+
+
+def _now():
+    n = dt.datetime.now()
+    return n.hour * 60 + n.minute
+
+
+def cmd_validate(argv):
+    ap = argparse.ArgumentParser(prog="validate", description="Validate daily notes in a vault.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", action="append", help="only this YYYY-MM-DD (repeatable)")
+    ap.add_argument("--previous", help="previous version of the note (for the anchors-unmoved check)")
+    ap.add_argument("--strict", action="store_true", help="treat warnings as errors")
+    a = ap.parse_args(argv)
+    res = validate_vault(a.vault, a.date, a.previous)
+    bad = 0
+    for path, issues in res.items():
+        errs = [i for i in issues if i.level == "error" or (a.strict and i.level == "warn")]
+        print(f"{'FAIL' if errs else 'ok  '} {os.path.relpath(path, a.vault)}")
+        for i in issues:
+            print("   ", i)
+        bad += bool(errs)
+    if not res:
+        print("no daily notes found")
+    print(f"{len(res)} note(s) checked, {bad} with errors")
+    return 1 if bad else 0
+
+
+def cmd_ics(argv):
+    ap = argparse.ArgumentParser(prog="ics-export")
+    ap.add_argument("vault")
+    ap.add_argument("-o", "--out", default=None, help="output file (default: stdout)")
+    ap.add_argument("--date", action="append")
+    a = ap.parse_args(argv)
+    text = ics_mod.export_vault(a.vault, a.out, a.date)
+    ics_mod.parse_ics(text)  # self-check
+    if a.out:
+        print(f"wrote {a.out} ({text.count('BEGIN:VEVENT')} events)")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_stats(argv):
+    ap = argparse.ArgumentParser(prog="stats")
+    ap.add_argument("vault")
+    ap.add_argument("--write", action="store_true", help="write stats.md")
+    ap.add_argument("--weekly", metavar="YYYY-MM-DD", help="generate weekly review for the week starting this Monday")
+    a = ap.parse_args(argv)
+    if a.weekly:
+        path, _ = stats_mod.weekly_review(a.vault, dt.date.fromisoformat(a.weekly))
+        print("wrote", path)
+    if a.write:
+        rows = stats_mod.write_stats(a.vault)
+    else:
+        rows = stats_mod.compute(Vault(a.vault))
+    for cat, r in sorted(rows.items()):
+        print(f"{cat:12} n={r['n']:3} error={r['mean_error_min']:+6} min  actual/planned={r['ratio']}  multiplier={r['multiplier']}")
+    if not rows:
+        print("no completed blocks with actuals yet")
+    return 0
+
+
+def cmd_nudges(argv):
+    ap = argparse.ArgumentParser(prog="nudges")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None, help="HH:MM (default: current time)")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    now = parse_time(a.now) if a.now else _now()
+    out = nudges_mod.due_nudges(a.vault, date, now)
+    if a.json:
+        print(json.dumps([{"kind": k, "message": m} for k, m in out]))
+    else:
+        for k, m in out:
+            print(f"[{k}] {m}")
+    return 0
+
+
+def cmd_leak(argv):
+    ap = argparse.ArgumentParser(prog="leak-check")
+    ap.add_argument("root", nargs="?", default=".")
+    ap.add_argument("--profile", help="private profile.md whose personal values must never appear")
+    ap.add_argument("--deny", action="append", default=[], help="extra literal term to forbid")
+    ap.add_argument("--allow-path", action="append", default=[])
+    a = ap.parse_args(argv)
+    deny = set(a.deny)
+    if a.profile:
+        deny |= leakcheck.denylist_from_profile(a.profile)
+    found = leakcheck.scan(a.root, deny, allow_paths=a.allow_path)
+    for f in found:
+        print(f)
+    print(f"leak-check: {'FAILED, ' + str(len(found)) + ' finding(s)' if found else 'clean'}"
+          f" ({len(deny)} profile term(s) checked)")
+    return 1 if found else 0
+
+
+def cmd_checkin(argv):
+    ap = argparse.ArgumentParser(prog="checkin")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    q = checkin_mod.write_question(a.vault, date) if a.write else checkin_mod.pick(Vault(a.vault), date)
+    print(q or "(no question today)")
+    return 0
+
+
+def cmd_replan(argv):
+    ap = argparse.ArgumentParser(prog="replan", description="Reference replanner (the skill's rules as code).")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--message", help="plain-language message (simple patterns only)")
+    ap.add_argument("--event", help="JSON event, see planner.replan docstring")
+    ap.add_argument("--apply", action="store_true", help="write the result (auto-apply cases, or after approval)")
+    ap.add_argument("--option", type=int, help="apply option N of a can't-fit result")
+    a = ap.parse_args(argv)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    now = parse_time(a.now) if a.now else _now()
+    v = Vault(a.vault)
+    ev = json.loads(a.event) if a.event else planner.interpret(a.message or "", now)
+    res = planner.replan(v, date, now, ev)
+    print(res.summary)
+    for c in res.changes:
+        print("  *", c)
+    for n, o in enumerate(res.options, 1):
+        print(f"  option {n}{' (recommended)' if o.recommended else ''}: {o.label} - {o.description}")
+    if a.apply and (res.kind == "plan"):
+        if res.options and not a.option:
+            print("choose --option N to apply")
+            return 2
+        planner.apply_result(v, res, a.option)
+        print("applied")
+    return 0
+
+
+COMMANDS = {"validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+            "leak-check": cmd_leak, "checkin": cmd_checkin, "replan": cmd_replan}
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] not in COMMANDS:
+        print("usage: lifeplan.py {" + "|".join(COMMANDS) + "} VAULT [options]")
+        return 2
+    return COMMANDS[argv[0]](argv[1:])

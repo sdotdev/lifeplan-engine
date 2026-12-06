@@ -1,0 +1,36 @@
+---
+name: lifeplan
+description: Plain-language personal life planning on top of an Obsidian vault. Keeps the day time-blocked, re-plans when something comes up, asks at most one check-in question a day. Use when the user talks about their schedule, something running late or being cancelled, new tasks or deadlines, being sick, or asks "what's my day".
+---
+
+# lifeplan (thin wrapper)
+
+This file is only a pointer. **All rules live in plain markdown in `rules/`** so any agent can
+use them without Claude-specific packaging. Read them in this order, then act:
+
+1. `rules/vault-model.md` - files, fields, tiers, statuses (what a valid vault looks like)
+2. `rules/replanning.md` - how to re-plan, and when you may auto-apply vs must ask
+3. `rules/checkins.md` - the one-question-a-day check-in and the planned-vs-actual log
+4. `rules/onboarding.md` - interview flow when `profile.md` / `commitments.md` are empty or TODO
+
+## How to behave
+- The user talks in plain language. Decide for them; never make a big decision that could wreck their day.
+- The vault (the folder the user points you at; see its `CLAUDE.md` / `config.md`) is the source of truth.
+  Read `profile.md`, `commitments.md`, `inbox.md`, `stats.md`, today's `daily/YYYY-MM-DD.md` first.
+- If `profile.md` has TODO fields, run onboarding before planning anything.
+- After every change to a daily note, run the validator and fix what it reports before replying:
+  `python3 <engine>/scripts/validate.py <vault> --date YYYY-MM-DD`
+- Reply short: what moved and why, in a few lines. If approval is needed, end with the one-word ask.
+
+## Tools you can call (all take the vault path)
+| need | command |
+|---|---|
+| check a note | `scripts/validate.py VAULT [--date D]` |
+| reference re-plan (rules as code) | `scripts/lifeplan.py replan VAULT --now HH:MM --event JSON [--apply]` |
+| phone calendar | `scripts/ics_export.py VAULT -o lifeplan.ics` |
+| estimate error | `scripts/stats.py VAULT --write` |
+| due nudges | `scripts/nudges.py VAULT` |
+| pick a check-in question | `scripts/lifeplan.py checkin VAULT --write` |
+
+The `replan` helper is the deterministic reference implementation of `rules/replanning.md`.
+Use it for arithmetic you are unsure about; your plan must satisfy the same invariants.
