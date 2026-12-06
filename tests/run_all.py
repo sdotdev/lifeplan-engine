@@ -77,6 +77,8 @@ def main():
           "| can't-fit: two options, recommended first, each a valid plan | **code** | scenarios 05, 09, 12, 17 (every option is applied to a copy and validated) |",
           "| vague input asks exactly one question and changes nothing | **code** | scenario 13 + `interpret()` unit test |",
           "| estimate error, multipliers, weekly review | **code** | `test_stats_nudges_checkin.py`, scenario 15 |",
+          "| watcher fires once, survives restarts, honours quiet hours, mid-block 'now', notifier command | **code** | `tests/unit/test_watch.py` |",
+          "| evening shutdown carries unfinished blocks over (asks first) | **code** | scenario 20 |",
           "| one check-in question per day | **code** | scenario 18, unit tests |",
           "| nudges and quiet hours | **code** | scenario 19, unit tests |",
           "| .ics output parses (CRLF, folding, escaping, alarms) | **code** | `test_ics.py` (own parser) |",

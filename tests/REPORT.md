@@ -4,11 +4,10 @@
 
 | suite | result |
 |---|---|
-| unit tests | 61/61 passed |
-| scenarios | 19/19 passed (158 assertions) |
+| unit tests | 71/71 passed |
+| scenarios | 20/20 passed (169 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid |
-| integration (private repo via wrapper) | PASS |
 
 ## What was verified by what
 
@@ -20,6 +19,8 @@
 | can't-fit: two options, recommended first, each a valid plan | **code** | scenarios 05, 09, 12, 17 (every option is applied to a copy and validated) |
 | vague input asks exactly one question and changes nothing | **code** | scenario 13 + `interpret()` unit test |
 | estimate error, multipliers, weekly review | **code** | `test_stats_nudges_checkin.py`, scenario 15 |
+| watcher fires once, survives restarts, honours quiet hours, mid-block 'now', notifier command | **code** | `tests/unit/test_watch.py` |
+| evening shutdown carries unfinished blocks over (asks first) | **code** | scenario 20 |
 | one check-in question per day | **code** | scenario 18, unit tests |
 | nudges and quiet hours | **code** | scenario 19, unit tests |
 | .ics output parses (CRLF, folding, escaping, alarms) | **code** | `test_ics.py` (own parser) |
@@ -31,7 +32,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 6
+- `builtins`: 7
 
 ## Scenarios
 
@@ -193,23 +194,11 @@ Nudges: leave-by reminder before Gym, overdue block, check-in; nothing during qu
 
 6/6 assertions
 
-## Integration test output
+### PASS 20-evening-shutdown-carries-over-unfinished
 
-```
-PASS  engine submodule initialised at the pinned commit
-PASS  engine submodule working tree is clean
-PASS  validator on this vault
-PASS  ics export on this vault
-PASS  ics output parses
-PASS  nudges on this vault (sample day, 09:50)
-PASS  nudge 'Leave by 09:30' for the standup
-PASS  nudges silent in quiet hours
-PASS  stats on this vault
-PASS  re-plan applied to a copy
-PASS  validator passes on the re-planned copy
-PASS  leak-check: engine vs this profile
-PASS  leak-check fails on a planted personal name
+At 21:15 three flexible blocks and a droppable were never logged. Shutdown proposes carrying the flexible ones to tomorrow (meals and anchors untouched) and skipping the droppable. Needs approval.
 
-integration: ALL PASS
-```
+- _step 1 [21:15] "wrap up my day" -> Shutdown: carry over 3 unfinished block(s) and skip 1 droppable . Needs your OK. Reply 'ok' to apply._
+
+11/11 assertions
 
