@@ -66,6 +66,19 @@ def day_events(day, lead=10, include_travel=True):
             lines.append(f"LOCATION:{_esc(b.location)}")
         lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(b.title)}",
                   f"TRIGGER:-PT{int(lead)}M", "END:VALARM", "END:VEVENT"]
+        for c in sorted(b.children, key=lambda c: (c.start, c.end)):
+            if c.status not in ("planned", "done") or c.end <= c.start:
+                continue
+            cuid = hashlib.sha1(f"{uid}|{c.title}|{c.start}".encode()).hexdigest()[:16] + "@lifeplan"
+            delta = b.start - b._orig_start
+            lines += ["BEGIN:VEVENT", f"UID:{cuid}", f"DTSTAMP:{stamp}Z",
+                      f"DTSTART:{_dt(day.date, c.start + delta)}", f"DTEND:{_dt(day.date, c.end + delta)}",
+                      f"SUMMARY:{_esc(c.title)}",
+                      f"DESCRIPTION:{_esc('inside ' + b.title + '; status=' + c.status)}",
+                      f"CATEGORIES:{_esc(c.tier)}"]
+            if b.location:
+                lines.append(f"LOCATION:{_esc(b.location)}")
+            lines.append("END:VEVENT")
         if include_travel and b.travel_buffer > 0:
             tuid = hashlib.sha1(f"{uid}|travel".encode()).hexdigest()[:16] + "@lifeplan"
             lines += ["BEGIN:VEVENT", f"UID:{tuid}", f"DTSTAMP:{stamp}Z",

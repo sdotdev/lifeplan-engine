@@ -21,12 +21,17 @@ Other keys: tier, location, travel (minutes each way, learned as Home~location),
 All-day / multi-day: `- allday | Conference | on=2026-03-14..2026-03-16 | mode=away` (mode=away also suppresses habits).
 Habits: `- Mon,Wed,Fri any | Gym | duration=60 | window=16:00-20:00 | tier=FLEXIBLE` are placed in free time on the day.
 Closed periods: `- off 2026-12-20..2027-01-05 | Winter break | applies=Lecture;Seminar`  (omit applies= for everything).
+Nesting: indented lines directly under a fixed commitment are blocks INSIDE it (classes and breaks inside a school day):
+    - Mon-Fri 08:30-15:30 | School | location=School | category=class
+      - 08:30-09:30 | Maths | category=class
+      - 10:30-10:50 | Break | category=break
+  Children give absolute times inside the parent's window, share its place and travel, and may set category/tier/note.
 Lines inside ``` fences, headings and prose are ignored. A title starting with TODO is an unfilled placeholder.
 """
 import datetime as dt
 import re
 
-from .util import parse_time
+from .util import fmt_time, parse_time
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 SCHEDULE_KEYS = {"nth", "weeks", "every", "anchor", "monthday", "on", "from", "until", "except", "unless"}
@@ -35,6 +40,7 @@ KNOWN_KEYS = SCHEDULE_KEYS | {"tier", "location", "travel", "travel_buffer", "ca
                               "mode", "after", "min_chunk", "return_buffer"}
 WINDOW = r"\d{1,2}:\d{2}-\d{1,2}:\d{2}"
 LINE_RE = re.compile(rf"^- (?:(?P<days>[A-Za-z,\-]+)\s+)?(?P<wins>{WINDOW}(?:,{WINDOW})*|any|allday)\s+\|\s+(?P<rest>.*)$")
+CHILD_LINE_RE = re.compile(rf"^[ \t]+- (?P<a>\d{{1,2}}:\d{{2}})-(?P<b>\d{{1,2}}:\d{{2}}) \|\s*(?P<rest>.*)$")
 OFF_RE = re.compile(r"^- off\s+(?P<dates>[\d\-.,]+)\s+\|\s+(?P<rest>.*)$")
 
 
@@ -160,6 +166,7 @@ class Commitment:
     def __init__(self, title, windows, rule, kv, line_no=0, kind="fixed"):
         self.title, self.windows, self.rule, self.kv = title, windows, rule, kv
         self.line_no, self.kind = line_no, kind
+        self.children = []          # [(start, end, title, kv)] blocks inside this commitment
         self.unless = [t.strip() for t in kv.get("unless", "").split(";") if t.strip()]
 
     @property
@@ -233,15 +240,44 @@ def parse_commitments(text):
     """Return (commitments, offs, errors). errors = [(line_no, message)]."""
     commitments, offs, errors = [], [], []
     fenced = False
+    last = None
     for i, raw in enumerate(text.split("\n"), 1):
         line = raw.strip()
         if line.startswith("```"):
             fenced = not fenced
             continue
+        mc = None if fenced else CHILD_LINE_RE.match(raw)
+        if mc:
+            try:
+                if last is None or last.kind != "fixed":
+                    raise RecurrenceError("an indented child block needs a fixed commitment (with times) directly above it")
+                segs = [x.strip() for x in mc.group("rest").split(" | ")]
+                kv = dict(x.split("=", 1) for x in segs[1:] if "=" in x)
+                kv = {k.strip(): v.strip() for k, v in kv.items()}
+                bad = sorted(set(kv) - {"tier", "category", "note", "with", "priority", "energy", "status"})
+                if bad:
+                    raise RecurrenceError(f"child blocks can only set tier, category, note, with, priority, energy (not {', '.join(bad)}); "
+                                          "place, travel and schedule come from the parent")
+                s_, e_ = parse_time(mc.group("a")), parse_time(mc.group("b"))
+                if e_ <= s_:
+                    raise RecurrenceError("child ends before it starts")
+                if not any(w0 <= s_ and e_ <= w1 for w0, w1 in last.windows):
+                    raise RecurrenceError(f"child {mc.group('a')}-{mc.group('b')} is outside '{last.title}' {', '.join(f'{a}-{b}' for a, b in [(fmt_time(w0), fmt_time(w1)) for w0, w1 in last.windows])}")
+                for (s2, e2, t2, _) in last.children:
+                    if s_ < e2 and s2 < e_:
+                        raise RecurrenceError(f"child '{segs[0]}' overlaps '{t2}' inside '{last.title}'")
+                last.children.append((s_, e_, segs[0], kv))
+            except (RecurrenceError, ValueError) as e:
+                errors.append((i, f"{e}: {line[:80]}"))
+            continue
+        if line and not line.startswith("- "):
+            last = None if not line.startswith("#") else last
         if fenced or not line.startswith("- "):
             continue
         m_off = OFF_RE.match(line)
         m = LINE_RE.match(line)
+        if line.startswith("- "):
+            last = None
         if not (m_off or m):
             if re.match(r"^- \[[ x]\]", line):
                 continue
@@ -294,6 +330,7 @@ def parse_commitments(text):
                     windows.append((s_, e_))
                 kind = "fixed"
             commitments.append(Commitment(title, windows, _build_rule(m.group("days"), kv), kv, i, kind))
+            last = commitments[-1]
         except (RecurrenceError, ValueError) as e:
             errors.append((i, f"{e}: {line[:80]}"))
     # unless targets must exist

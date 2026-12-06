@@ -140,6 +140,27 @@ An optional `## All day` section lists all-day entries (`- Title | mode=away`).
 - **FLEXIBLE**: homework, gym, errands, meals. May slide later (or to another day).
 - **DROPPABLE**: nice-to-haves. Cut first.
 
+### Blocks inside blocks (containers)
+Indent a block line under another block and it is a **child**: `School` holding classes, breaks and lunch.
+
+```
+- 08:30-15:30 | School | tier=ANCHOR | travel_buffer=25 | status=planned | location=Campus | category=class
+  - 08:30-09:30 | Maths | category=class
+  - 09:30-09:45 | Break | category=break
+  - 09:45-11:30 | Physics | category=class | status=done
+```
+- The **parent** is what the engine plans, travels to and protects: tier, location, travel and moving all belong to it.
+  Moving or extending the parent shifts its children with it; cancelling it cancels the day.
+- A child gives absolute times **inside** the parent, may set `category`, `status` (planned/done/skipped/moved), `note`, `with`,
+  `priority`, `energy`, optionally a `tier` no stronger than the parent's. It must not set `location`, `travel_buffer`,
+  `return_buffer`, `buffer_after` or `actual` (they come from the parent). Children must not overlap each other.
+  A skipped child leaves its slot empty; the rest of the parent stays.
+- One level only (no children of children). An indented block line with no parent above it is an error.
+- Recovery checks look inside: a child with `category=break|rest|lunch|meal` is a real break; children count as demanding work by their
+  own category (else the parent's). The calendar export lists parent and children as separate events.
+- In `commitments.md` the same indentation under a fixed commitment (with times) makes children of every generated day.
+- Validator codes: `child-outside`, `child-overlap`, `child-tier`, `child-field`.
+
 ### Changes log
 `## Changes` holds one line per re-plan: what moved and why. Newest last.
 

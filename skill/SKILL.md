@@ -41,6 +41,7 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | recovery check / propose breathers | `scripts/lifeplan.py wellbeing VAULT [--date D] [--week] [--apply]` |
 | plain-text agenda | `scripts/lifeplan.py agenda VAULT [--date D] [--days N]` |
 | bring the vault up to date with this engine ("update my life planner") | `scripts/lifeplan update` (`--check` to preview, `--rollback` to undo); read `rules/updating.md` |
+| list/approve things done by hand that can now be a rule or a container | `scripts/lifeplan update --improve` then `--apply IDS` / `--dismiss IDS` (only after the user approves) |
 | undo the last change to a day | `scripts/lifeplan.py undo VAULT --date D` |
 | reserve goal time for a week (proposal) | `scripts/lifeplan.py week VAULT [--monday D] [--apply]` |
 | goal progress, capacity, milestone risk | `scripts/lifeplan.py goals VAULT` |

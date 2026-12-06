@@ -16,6 +16,10 @@ FIELD_ORDER = ("tier", "travel_buffer", "status", "location", "category",
                "with", "actual", "note")
 BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part"}
 BLOCK_RE = re.compile(r"^- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
+# a child block: the same line, indented under its parent ("a block inside a block", e.g. classes inside school)
+CHILD_RE = re.compile(r"^([ \t]+)- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
+TIER_RANK = {"ANCHOR": 3, "FLEXIBLE": 2, "DROPPABLE": 1}
+BREAK_CATEGORIES = {"break", "rest", "relax", "lunch", "meal", "downtime", "walk"}
 
 
 class Block:
@@ -24,6 +28,10 @@ class Block:
         self.start, self.end, self.title = start, end, title
         self.tier, self.travel_buffer, self.status = tier, travel_buffer, status
         self.extra = {k: v for k, v in extra.items() if v not in (None, "")}
+        self.children = []              # child blocks (times are absolute; they travel with the parent)
+        self._orig_start = start        # where the parent was when loaded: children shift by (start - this)
+        self._tier_set = True           # children: was tier= written on the line (else it inherits)
+        self._has_travel = False
 
     # --- accessors -------------------------------------------------------
     location = property(lambda s: s.extra.get("location", ""))
@@ -77,6 +85,44 @@ class Block:
 
     def copy(self):
         return copy.deepcopy(self)
+
+    def leaves(self):
+        """The work/rest segments a container is made of, for the recovery checks: its active children
+        (with their own category, else the parent's) plus any part of the parent not covered by a child.
+        A skipped child leaves its span empty. A block without children is its own single leaf."""
+        if not self.children:
+            return [self]
+        out, covered = [], []
+        for c in self.children:
+            covered.append((c.start, c.end))
+            if c.active:
+                lf = Block(c.start, c.end, c.title, self.tier, 0, c.status, **{
+                    **{k: v for k, v in self.extra.items() if k in ("location", "with")}, **c.extra,
+                    "category": c.category or self.category})
+                out.append(lf)
+        t = self.start
+        for a, b in sorted(covered) + [(self.end, self.end)]:
+            if a > t:
+                out.append(Block(t, a, self.title, self.tier, 0, self.status, **{k: v for k, v in self.extra.items()}))
+            t = max(t, b)
+        out.sort(key=lambda x: (x.start, x.end))
+        if out:
+            out[0].travel_buffer = self.travel_buffer
+            out[-1].extra["buffer_after"] = self.buffer_after
+        return out
+
+    def child_line(self, delta=0, indent="  "):
+        parts = [self.title]
+        if self._tier_set:
+            parts.append(f"tier={self.tier}")
+        parts.append(f"status={self.status}")
+        for k in FIELD_ORDER[3:]:
+            if k in self.extra:
+                parts.append(f"{k}={self.extra[k]}")
+        for k, v in self.extra.items():
+            if k not in FIELD_ORDER:
+                parts.append(f"{k}={v}")
+        return f"{indent}- {fmt_time(self.start + delta)}-{fmt_time(self.end + delta)} | " + " | ".join(parts)
 
     def key(self):
         return (self.title, self.start)
@@ -133,14 +179,42 @@ class Day:
 
     def _parse(self):
         self.blocks = []
+        parent, child_indent = None, None
         for i, ln in enumerate(self.lines):
             if ln.startswith("- ") and BLOCK_RE.match(ln.strip()):
                 try:
-                    self.blocks.append(Block.from_line(ln))
+                    parent = Block.from_line(ln)
+                    self.blocks.append(parent)
+                except ValueError as e:
+                    parent = None
+                    self.parse_errors.append((i + 1, str(e)))
+                child_indent = None
+            elif re.match(r"^- \d{1,2}:\d{2}-", ln):
+                parent = None
+                self.parse_errors.append((i + 1, f"unparseable block line: {ln}"))
+            elif CHILD_RE.match(ln):
+                m = CHILD_RE.match(ln)
+                if parent is None:
+                    self.parse_errors.append((i + 1, f"indented block line with no parent block above it: {ln.strip()}"))
+                    continue
+                if child_indent is None:
+                    child_indent = m.group(1)
+                if m.group(1) != child_indent:
+                    self.parse_errors.append((i + 1, "blocks nest one level only (children of children are not supported): "
+                                              + ln.strip()))
+                    continue
+                try:
+                    ch = Block.from_line(ln.strip())
                 except ValueError as e:
                     self.parse_errors.append((i + 1, str(e)))
-            elif re.match(r"^- \d{1,2}:\d{2}-", ln):
-                self.parse_errors.append((i + 1, f"unparseable block line: {ln}"))
+                    continue
+                ch._tier_set = "| tier=" in ln
+                ch._has_travel = "| travel_buffer=" in ln
+                if not ch._tier_set:
+                    ch.tier = parent.tier
+                parent.children.append(ch)
+            elif ln.strip():
+                parent = None
         self.front, _ = split_frontmatter("\n".join(self.lines))
 
     @classmethod
@@ -174,9 +248,9 @@ class Day:
         blocks = sorted(blocks, key=lambda b: (b.start, b.end, b.title))
         out, placed, i = [], False, 0
         for ln in self.lines:
-            if ln.startswith("- ") and BLOCK_RE.match(ln.strip()):
+            if (ln.startswith("- ") and BLOCK_RE.match(ln.strip())) or CHILD_RE.match(ln):
                 if not placed:
-                    out.extend(b.to_line() for b in blocks)
+                    out.extend(self._block_lines(blocks))
                     placed = True
                 continue
             out.append(ln)
@@ -186,9 +260,19 @@ class Day:
             idx = max(i for i, l in enumerate(out) if l.strip() == "## Blocks") + 1
             while idx < len(out) and not out[idx].strip():
                 idx += 1
-            out[idx:idx] = [b.to_line() for b in blocks]
+            out[idx:idx] = self._block_lines(blocks)
         self.lines = out
         self._parse()
+
+    @staticmethod
+    def _block_lines(blocks):
+        """Each block line followed by its (indented) children, which move with a parent that was moved."""
+        out = []
+        for b in blocks:
+            out.append(b.to_line())
+            delta = b.start - b._orig_start
+            out.extend(c.child_line(delta) for c in sorted(b.children, key=lambda c: (c.start, c.end)))
+        return out
 
     def add_changes(self, entries):
         if not entries:
@@ -602,6 +686,12 @@ class Vault:
             for s_, e_ in c.windows:
                 b = Block(s_, e_, c.title, tier, tb, "planned", **kv)
                 b._explicit_buffer = explicit
+                for cs, ce, ct, ckv in c.children:
+                    if s_ <= cs and ce <= e_:
+                        ch = Block(cs, ce, ct, ckv.get("tier", tier), 0, ckv.get("status", "planned"),
+                                   **{k: v for k, v in ckv.items() if k not in ("tier", "status")})
+                        ch._tier_set = "tier" in ckv
+                        b.children.append(ch)
                 blocks.append(b)
                 prep = int(c.kv.get("prep", 0) or 0)
                 if prep > 0 and s_ - prep >= prof.wake:

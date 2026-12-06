@@ -81,6 +81,16 @@ validators and prints what changed and what needs your attention. `--check` prev
 Directly: `python3 scripts/lifeplan.py upgrade VAULT [--check] [--rollback [STAMP]]`. Template wrapper:
 `templates/vault/lifeplan`.
 
+Beyond migrating, `update` **proposes improvements**: entries typed by hand into several daily notes that one `commitments.md` rule can now
+express (nth weekday such as the 1st and 3rd Sunday, every N weeks, alternate weeks, monthly) and repeated back-to-back blocks that can become
+one block with children. Nothing is changed until you approve ids: `update --improve` lists, `--apply IDS|all` applies (backed up, auto-rolled
+back if the vault validates worse), `--dismiss IDS` hides.
+
+## Blocks inside blocks
+Indent a block under another and it is a child: `School` holding `Maths`, `Break`, `Lunch`. The parent is planned, travelled to and protected; children move
+with it, have their own status, and breaks inside count as breaks. Works in daily notes and under fixed commitments in `commitments.md`
+(see `skill/rules/vault-model.md`).
+
 ## Scripts (all take a vault path)
 | script | what it does |
 |---|---|

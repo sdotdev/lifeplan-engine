@@ -53,9 +53,17 @@ class Settings:
         return self.hard_stop if self.hard_stop is not None else max(p.wake, p.sleep - 120)
 
 
+def _flat(blocks):
+    """Active blocks with containers expanded into their children (a break inside school is a real break)."""
+    out = []
+    for b in blocks:
+        if b.active and b.category != "sleep" and b.end > b.start:
+            out.extend(b.leaves())
+    return out
+
+
 def _active(day):
-    return sorted((b for b in day.blocks if b.active and b.category != "sleep" and b.end > b.start),
-                  key=lambda b: (b.eff_start, b.eff_end))
+    return sorted(_flat(day.blocks), key=lambda b: (b.eff_start, b.eff_end))
 
 
 def is_demanding(b, s):
@@ -63,7 +71,7 @@ def is_demanding(b, s):
 
 
 def demanding_minutes(blocks, s):
-    return sum(b.eff_end - b.eff_start for b in blocks if b.active and is_demanding(b, s))
+    return sum(b.eff_end - b.eff_start for b in _flat(blocks) if is_demanding(b, s))
 
 
 def chains(blocks, s):
@@ -92,8 +100,7 @@ def chains(blocks, s):
 
 
 def _active_blocks(blocks):
-    return sorted((b for b in blocks if b.active and b.category != "sleep" and b.end > b.start),
-                  key=lambda b: (b.eff_start, b.eff_end))
+    return sorted(_flat(blocks), key=lambda b: (b.eff_start, b.eff_end))
 
 
 def downtime_minutes(day, profile, s):

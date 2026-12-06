@@ -393,9 +393,16 @@ def cmd_upgrade(argv):
     ap.add_argument("vault")
     ap.add_argument("--check", action="store_true", help="show the plan; change nothing")
     ap.add_argument("--rollback", nargs="?", const="", default=None, metavar="STAMP", help="undo an upgrade (default: the latest)")
+    ap.add_argument("--improve", action="store_true", help="list proposals (things done by hand that the engine can now do properly)")
+    ap.add_argument("--apply", default=None, metavar="IDS", help="with --improve: apply these proposal ids (comma separated, or 'all')")
+    ap.add_argument("--dismiss", default=None, metavar="IDS", help="with --improve: never propose these ids again")
     ap.add_argument("--today", default=None)
     a = ap.parse_args(argv)
     try:
+        if a.improve or a.apply or a.dismiss:
+            from . import improve as I
+            ids = lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None
+            return I.run(a.vault, dt.date.fromisoformat(a.today) if a.today else None, apply=ids(a.apply), dismiss_ids=ids(a.dismiss))
         if a.rollback is not None:
             stamp, restored, removed, kept = M.rollback(a.vault, a.rollback or None)
             print(f"rolled back {stamp}: restored {len(restored)} file(s), removed {len(removed)} created file(s)")
