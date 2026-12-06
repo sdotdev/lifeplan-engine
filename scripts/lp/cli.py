@@ -250,8 +250,47 @@ def _refresh_calendar(v):
         out = v.p(rel)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         from .ics import export_vault
+        from .calendar_view import export_lanes
         export_vault(v.root, out)
+        export_lanes(v.root, out)
+        _refresh_dashboard(v)
         return out
+
+
+def _refresh_dashboard(v):
+    """Rewrite the at-a-glance note for today (config.md: dashboard, default Today.md; `dashboard: off` disables)."""
+    rel = v.config.get("dashboard", "Today.md")
+    if not isinstance(rel, str) or rel.lower() in ("off", "false", "no") or rel.startswith("TODO"):
+        return None
+    from . import today as T
+    out = v.p(rel)
+    os.makedirs(os.path.dirname(out) or v.root, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(T.render(v, _today(), _now()))
+    return out
+
+
+def cmd_today(argv):
+    from . import today as T
+    ap = argparse.ArgumentParser(prog="today", description="A calm one-screen view of the day: now/next, what matters, the shape of the day.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--write", action="store_true", help="write the dashboard note (config.md: dashboard, default Today.md)")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    now = parse_time(a.now) if a.now else _now()
+    text = T.render(v, date, now)
+    if a.write:
+        rel = v.config.get("dashboard", "Today.md")
+        rel = rel if isinstance(rel, str) and rel.lower() not in ("off", "false", "no") else "Today.md"
+        with open(v.p(rel), "w", encoding="utf-8") as f:
+            f.write(text)
+        print("wrote", rel)
+    else:
+        print(text)
+    return 0
 
 
 def cmd_calendar(argv):
@@ -265,7 +304,10 @@ def cmd_calendar(argv):
         out = v.p("calendar", "lifeplan.ics")
         os.makedirs(os.path.dirname(out), exist_ok=True)
         export_vault(v.root, out)
-    print("wrote", os.path.relpath(out, v.root))
+        from .calendar_view import export_lanes
+        export_lanes(v.root, out)
+        _refresh_dashboard(v)
+    print("wrote", os.path.relpath(out, v.root), "+ one file per lane (lifeplan-fixed/flexible/focus/rest/quiet.ics)")
     return 0
 
 
@@ -421,7 +463,7 @@ def cmd_guardrails(argv):
     return guardrails.main(argv)
 
 
-COMMANDS = {"upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

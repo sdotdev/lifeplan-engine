@@ -64,7 +64,11 @@ including the trip home before bed. Inbox items take `priority`, `energy`, `afte
 `goals.md` holds the big things (a business, a thesis) with a weekly time target, session sizes, days/window and milestones.
 `lifeplan.py week VAULT` proposes protected goal blocks around your commitments; `lifeplan.py goals VAULT` shows progress, the free time
 actually available in coming weeks, and whether milestone dates are realistic. Shortfalls roll forward (capped). See `skill/rules/goals.md`.
-`lifeplan.py calendar VAULT` writes `calendar/lifeplan.ics`, which Obsidian's Full Calendar plugin can show as a visual calendar.
+`lifeplan.py calendar VAULT` writes `calendar/lifeplan.ics` (for phones) plus five colour **lanes**
+(`lifeplan-fixed|flexible|focus|rest|quiet.ics`) for Obsidian's Full Calendar: add each as its own source and colour it, so fixed things are calm,
+goal/deep-work time stands out, breaks are soft green and travel is faint. Containers show their children as the events; one icon per title.
+`lifeplan.py today VAULT [--write]` writes `Today.md`, a one-screen overview (now/next, what matters, shape of the day, free windows, heads-up).
+A CSS snippet (`templates/obsidian/lifeplan-calendar.css`) softens the blocks, fades the past and sharpens the now line.
 
 ## Rest and recovery
 The validator warns (never errors) about long runs of demanding work without a break, work after an evening stop, too little downtime, overbooked or

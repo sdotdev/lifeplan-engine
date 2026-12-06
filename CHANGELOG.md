@@ -5,6 +5,18 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 7 - 2026-12-06 - A calmer calendar and a Today overview
+- **Colour lanes.** `scripts/lifeplan calendar` (and every applied change) now also writes `calendar/lifeplan-fixed|flexible|focus|rest|quiet.ics`.
+  Add each as its own Full Calendar source with its own colour: fixed things calm, goal/deep-work time standing out, breaks and meals soft green,
+  travel and optional things faint. `lifeplan.ics` (for phones) is unchanged.
+- **No more collisions:** a container shows its children as the real events and itself as one all-day line; travel is one short quiet event;
+  one icon per title; finished things are ticked.
+- **`Today.md`** (`scripts/lifeplan today [--write]`, refreshed with the calendar; `dashboard: off` in config.md disables): now/next, what matters
+  (first fixed thing, protected focus time, due soon), the shape of the day, free windows, morning/afternoon/evening timeline, heads-up.
+- `calendar_icons: off` in config.md removes the icons.
+- Migration: adds `.obsidian/snippets/lifeplan-calendar.css` (softer blocks, past fades, a clear now line), updates `.gitignore`; you switch the
+  snippet on and swap to the five sources in Obsidian (needs your attention).
+
 ## 6 - 2026-12-06 - Nested blocks and improvement proposals
 - **Blocks inside blocks.** Indent a line under a block (daily note) or under a fixed commitment (`commitments.md`) and it becomes a child:
   a `School` block holding classes, breaks and lunch. The parent is what is planned, travelled to and protected; moving it moves its children;
