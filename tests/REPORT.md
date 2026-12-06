@@ -8,6 +8,7 @@
 | scenarios | 19/19 passed (158 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid |
+| integration (private repo via wrapper) | PASS |
 
 ## What was verified by what
 
@@ -191,4 +192,24 @@ Nudges: leave-by reminder before Gym, overdue block, check-in; nothing during qu
 - 21:15: 'Gym' (16:00-17:00) is still marked planned. Done, skipped, or moved? || 'Dinner' (17:30-18:15) is still marked planned. Done, skipped, or moved? || 'Study' (19:00-21:00) is still marked planned. Done, skipped, or moved? || Check-in (skippable): Did Study go as planned?
 
 6/6 assertions
+
+## Integration test output
+
+```
+PASS  engine submodule initialised at the pinned commit
+PASS  engine submodule working tree is clean
+PASS  validator on this vault
+PASS  ics export on this vault
+PASS  ics output parses
+PASS  nudges on this vault (sample day, 09:50)
+PASS  nudge 'Leave by 09:30' for the standup
+PASS  nudges silent in quiet hours
+PASS  stats on this vault
+PASS  re-plan applied to a copy
+PASS  validator passes on the re-planned copy
+PASS  leak-check: engine vs this profile
+PASS  leak-check fails on a planted personal name
+
+integration: ALL PASS
+```
 
