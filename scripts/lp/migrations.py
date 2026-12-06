@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -215,6 +215,21 @@ def _m8(c):
     return att
 
 
+def _m9(c):
+    """Phone sync over git: adds `sync: off` and `sync_mobile_branch` to config.md. Nothing is pushed until the person sets `sync: git`."""
+    if not c.exists("config.md"):
+        return []
+    text = c.read("config.md")
+    nl = "\r\n" if "\r\n" in text[:300] else "\n"
+    new = set_frontmatter_line(text, "sync", "sync: off                    # off | git. `scripts/lifeplan sync` pushes this private vault to its own git remote (never the engine)")
+    new = set_frontmatter_line(new, "sync_mobile_branch", "sync_mobile_branch: mobile   # branch for the phone: same files without the engine submodule (empty = none)")
+    if new != text:
+        c.write("config.md", new)
+        c.note("added `sync: off` and `sync_mobile_branch: mobile` to config.md (nothing is pushed until you set `sync: git`)")
+    return ["Phone sync is available but OFF. To read your vault in Obsidian on a phone through git, create a PRIVATE git remote for the vault, "
+            "set `sync: git` in config.md, then run `scripts/lifeplan sync` after planning. See engine/skill/rules/sync.md and the vault's MOBILE.md."]
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
@@ -223,6 +238,7 @@ MIGRATIONS = {
     6: ("Nested blocks and improvement proposals", _m6),
     7: ("A calmer calendar and a Today overview", _m7),
     8: ("Learning and coaching", _m8),
+    9: ("Phone sync over git", _m9),
 }
 
 

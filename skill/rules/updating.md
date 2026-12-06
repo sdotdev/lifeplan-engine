@@ -10,7 +10,7 @@ Trigger phrases: "update my life planner", "get up to date", "upgrade", "what's 
 3. Relay the report in a few lines: new features (from `CHANGELOG.md`), files changed, and every item under
    "Needs your attention" (these are things only the person can decide, for example commitments without a
    location, installing the Obsidian plugin, filling in `goals.md`).
-4. Offer to commit. Suggest `git diff` first. Never push.
+4. Offer to commit. Suggest `git diff` first. Never push, except through `scripts/lifeplan sync` when the vault has `sync: git` (see `sync.md`).
 5. If anything looks wrong: `scripts/lifeplan update --rollback` restores the previous state (files created by the
    upgrade are removed only if the user has not edited them since).
 

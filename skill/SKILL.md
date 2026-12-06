@@ -17,7 +17,8 @@ use them without Claude-specific packaging. Read them in this order, then act:
 7. `rules/updating.md` - "update my life planner": the upgrade command and how to relay its report
 7. `rules/wellbeing.md` - rest and recovery: breaks, downtime, evening stop, heavy days, how to propose fixes without forcing them
 8. `rules/learning.md` - the opt-in learning layer (what is recorded, insights you propose, approved changes) and coaching (gentle nudges about slipping tasks and other patterns); consent first
-9. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
+9. `rules/sync.md` - opt-in phone sync: pushing the private vault (never the engine) so Obsidian on a phone can pull it
+10. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.

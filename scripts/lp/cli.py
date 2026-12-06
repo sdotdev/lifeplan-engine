@@ -594,12 +594,17 @@ def cmd_coach(argv):
     return 0
 
 
+def cmd_sync(argv):
+    from . import sync
+    return sync.main(argv)
+
+
 def cmd_guardrails(argv):
     from . import guardrails
     return guardrails.main(argv)
 
 
-COMMANDS = {"learn": cmd_learn, "coach": cmd_coach, "today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"sync": cmd_sync, "learn": cmd_learn, "coach": cmd_coach, "today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 
