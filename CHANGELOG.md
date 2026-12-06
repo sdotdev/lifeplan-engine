@@ -5,6 +5,18 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 9 - 2026-12-06 - Read your plan on your phone (opt-in git sync) and see the next days
+- **`Upcoming.md` / `scripts/lifeplan upcoming [--days N]`**: the next 7 days (config.md `upcoming_days`, 1-31; `upcoming: off` disables) in the style of Today.md: per day the shape
+  (fixed / flexible / focus / rest / free), the fixed things and goal sessions in order, up to two wellbeing heads-ups, plus what is due in the window and at most one coaching line.
+  Days with no note yet are labelled and show what your routine gives. Refreshed with the calendar and Today.md; git-ignored like Today.md, but `sync` publishes it for the phone.
+- **`scripts/lifeplan sync`** pushes the private vault to its own git remote so Obsidian on a phone can pull it. Opt-in: `config.md` `sync: off` (default) or `git`.
+  It refreshes the calendar and `Today.md`, validates and leak-checks first, commits, rebases onto newer remote commits, and pushes. `--dry-run`, `--no-push`, `-m MSG`.
+- Only the vault is ever pushed: `engine/` is never staged, nothing is forced, and a remote that looks like the engine repo is refused.
+- **Phone branch** (`sync_mobile_branch`, default `mobile`): the same files without the `engine/` submodule and `.gitmodules`, because iOS git cannot do submodules.
+- `calendar/*.ics` and `Today.md` stay git-ignored by default; `sync` force-adds them, since the phone calendar reads them.
+- Migration: adds `sync: off`, `sync_mobile_branch: mobile`, `upcoming_days: 7` and `upcoming: Upcoming.md` to config.md and git-ignores `Upcoming.md`. Nothing is pushed until you set `sync: git`.
+- Rules: `skill/rules/sync.md`. Limits: the phone pulls (short delay, only while Obsidian is open), obsidian-git on iOS is flaky on large repos, edit on the laptop.
+
 ## 8 - 2026-12-06 - The engine learns how you work, and coaches (only ever with your yes)
 - **`learning.md`** is the single place that controls it: `learning: on|off|ask`, `coaching: on|off|ask`, a switch per signal and per coaching pattern,
   retention, `titles: off` (categories only, never block titles), `exclude_categories`. Both are OFF for existing vaults until you say yes

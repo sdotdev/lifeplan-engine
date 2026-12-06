@@ -4,7 +4,7 @@
 
 | suite | result |
 |---|---|
-| unit tests | 342/342 passed |
+| unit tests | 359/359 passed |
 | scenarios | 29/29 passed (267 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
@@ -45,7 +45,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 20
+- `builtins`: 22
 
 ## Scenarios
 

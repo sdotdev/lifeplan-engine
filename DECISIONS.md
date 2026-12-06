@@ -279,3 +279,21 @@ Treating the engine's guess as truth (approved windows replace defaults; unappro
 Rejected: ML/regression models (opaque, need far more data, cannot explain themselves in a sentence); a numeric "productivity score" (Goodhart); learning from titles by default (privacy; categories are enough); auto-enabling after N days (consent); pushing nudges via the watcher (interruptions; the weekly review, Today.md and the one check-in are enough surfaces);
 mood/biometric inference (out of scope and creepy); storing nudges' text (only a counter per nudge key is kept).
 Honest limits: heuristics on small personal samples; categories are only as good as the person's labels; `felt`, `why`, `woke`, `slept` exist only if logged; weekday and time-of-day effects can be confounded (a skipped Friday gym may be a standing plan, not avoidance), which is why every insight shows its evidence and is a question, not a verdict.
+
+## 2026-12-06 - Phone sync over git (schema 9)
+**What.** `scripts/lifeplan sync`: opt-in (`sync: git`), explicit, vault-only push, plus a submodule-free `mobile` branch for iOS.
+**Why.** The owner wants the plan on an iPhone without paying for a sync service and without the laptop being on. Git with a private GitHub repo is free.
+The old rule "never push" protected the public engine from personal data; it did not need to forbid pushing the private vault when the owner asks.
+**How the safety is kept.** Default off. Only runs git inside the vault; `engine/` is pathspec-excluded from staging. Refuses an engine-looking or identical remote. No force, no history rewrite.
+Validate + leak-check run before the commit. The agent runs it once per session and only when the owner opted in. Pinned by `tests/unit/test_sync.py`.
+**Why a separate mobile branch.** iOS git (isomorphic-git) does not support submodules, and a gitlink in the tree is the likeliest thing to break a clone. A second, plain fast-forward branch with the same files minus `engine/` and `.gitmodules` avoids it without per-device configuration. It is built with git plumbing (temporary index, `commit-tree`), parented on the previous mobile tip.
+**Why force-add `*.ics` and `Today.md`.** They are generated and noisy, so other vaults keep them ignored; the phone calendar and overview need them. Forcing it inside `sync` avoids changing everyone's `.gitignore`.
+Rejected: Obsidian Sync (paid), auto-push on every change (surprising, outward-facing), pushing from a watcher, a wrapper change (the existing pass-through already routes `sync` to the engine, so no wrapper migration), a bidirectional merge of phone edits (conflict-prone; the phone is a reader).
+**Honest limits.** Pull-based on the phone; obsidian-git on iOS is documented by its author as unstable on large repos; not tested on a real device from the build environment.
+
+**Look-ahead (`Upcoming.md`), same release.** The phone calendar shows future days but only as a grid; the owner also wants to see the next few days at a glance.
+Decision: a second derived note beside Today.md, same ingredients (`budget`, `_leaves`, `_heads_up`, coaching peek) rendered compactly per day, default 7 days, clamped 1-31.
+It shows only the skeleton (fixed things and goal time) rather than every block, so seven days stay one screen. Unplanned days come from `load_day`'s routine generation and are labelled as such,
+and get no wellbeing heads-ups (they are forecasts, not plans). It is refreshed wherever Today.md is, independent of `dashboard: off`. Nothing is stored; the coaching ladder is only peeked at, as in Today.md.
+Rejected: one long note per week (too long to scan on a phone), listing every block (duplicates the calendar), warning on routine-generated days (noise about days that will change).
+
