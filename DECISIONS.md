@@ -75,6 +75,45 @@ Our daily note is one file with many pipe-separated block lines, which neither n
 It carries timed blocks, travel events, goal sessions (with `goal=` in the description) and all-day entries, so Obsidian shows exactly what the phone calendar shows. Read-only inside Obsidian by design: edits go through the planner.
 I did not hand-write the plugin's `data.json` because its schema is not documented; the vault README gives the two-step setup instead.
 
+## Rest and recovery (researched, then built)
+The ask: protect breaks and downtime so a full plan does not become burnout, but not so much that it nags or blocks a deliberately busy day.
+
+**Researched** (public pages; read for findings, not copied): Microsoft's [brain research on back-to-back meetings](https://www.microsoft.com/en-us/worklab/work-trend-index/brain-research)
+(small EEG study, 14 people: 10-minute breaks between meetings kept stress from building up and kept engagement higher; a small sample, so I used it as a reason for a *default*, not a law) and its
+[better-breaks guidance](https://www.microsoft.com/en-us/worklab/techniques-for-better-breaks); a study on [boundaryless working hours and recovery](https://pmc.ncbi.nlm.nih.gov/articles/PMC8383256)
+(psychological detachment is the mechanism; high-quality leisure did not offset lost recovery time, which is why a downtime floor and an evening stop exist and why overtime-like pattern warnings matter).
+That article is about working-hours boundaries, **not** micro-breaks, and I did not find a source in this pass for a specific number of minutes. The ~90-minute ultradian cycle, Pomodoro-style short breaks and
+"microbreaks" are from general knowledge; I did not fetch sources for them, so the numbers below are defaults chosen to be moderate and configurable, not scientifically derived.
+
+**Adopted**
+- **Breather between demanding blocks** (`break_minutes` 10) and a **cap on continuous demanding work** (`max_continuous_minutes` 120; 90 is the folk-science ideal but a stricter default would nag).
+  A free gap after travel, or a meal/gym block, counts; travel does not.
+- **Daily downtime floor** (`min_downtime_minutes` 90: rest blocks plus unscheduled gaps) and an **evening hard stop** (default 2h before sleep): detachment from work needs time that is actually free.
+- **Heavy-day, overbooked (default 85% booked) and week checks**: no lighter day, three heavy days in a row, weekly total, many crunch days, and a **daily energy rating** (1-5) as the early-warning signal. The overbooked check doubles as the planning-fallacy buffer: slack for things that run over.
+- **Goal planning respects it**: goal sessions leave a breather after each and skip an already heavy day (the shortfall is reported rather than hidden).
+- **Opt-out per day** (`crunch: true`) and globally (`wellbeing: off`): a busy day is the person's call. After a crunch day the weekly review still flags a pattern.
+
+**Principles kept**: warnings (never validator errors), proposals only (they add blocks, so they ask first), anchors never moved (back-to-back anchors get an honest note, not a pretend fix), bounded (downtime proposals 30-90 min, never on a crunch day).
+**Not adopted**: forced breaks, auto-inserting rest into every gap, step/hydration/posture reminders (a different product), scoring "burnout risk" with a made-up formula, mood journaling beyond a 1-5 rating.
+
+## Gap analysis: what a serious life planner has that this lacked
+Candidates, with the call I made (sources: the Reclaim/Motion/Sunsama comparisons already cited above and general knowledge; no new fetch):
+| candidate | call | why |
+|---|---|---|
+| Rest/recovery/buffers | **built** (above) | the user's explicit need; direct burnout risk |
+| **Undo** of a re-plan | **built** (`lifeplan.py undo --date D`) | the rules promise "reversible, old version in history" but there was no command; undo itself is undoable (current version is snapshotted first) |
+| **Plain-text agenda** (`agenda`) | **built** | quick phone/terminal/LLM view of a day or week without opening Obsidian |
+| Energy/mood signal over time | **built, minimal** (`energy_rating` 1-5 in a day's frontmatter, shown in the weekly review, feeds `low-energy`) | cheapest honest burnout early-warning; no journaling system |
+| Slack/contingency for the planning fallacy | **built** (overbooked %) | complements the learned estimate multipliers |
+| Weekly/goal planning | already built (goals section) | |
+| Time zones, shared calendars, free/busy sync | **left out** | needs accounts/credentials; breaks "vault is source of truth"; timezones already out of scope |
+| Habit streaks/gamification | **left out** | pressure is the opposite of this ask; completion stats and "often skipped" already exist |
+| OKR/PARA hierarchies, monthly/quarterly review machinery | **left out** | a different product; goals with milestones cover it |
+| Task manager features (subtasks, tags, kanban) | **left out** | the inbox + goals + milestones are enough; Obsidian plugins do this better |
+| Finance/bills/health tracking | **left out** | out of scope; an all-day `mode=info` reminder covers "renew passport" |
+| Weather/traffic-aware planning | **left out** | live data and credentials; static travel times (off-peak/peak) are the line |
+| Notifications | already built (watcher) | |
+
 ## Return travel, locations and the "does everything work" upgrade
 Prompted by a real miss: the engine checked the trip *out* to a commitment but not the trip *home*, so a 20 minute
 drive back from training was never accounted for. Decisions:

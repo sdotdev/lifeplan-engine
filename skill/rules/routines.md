@@ -29,3 +29,10 @@ effect immediately) or from any scheduler calling `scripts/nudges.py --dedupe`. 
 ## Weekly planning (goals)
 Sunday evening or Monday morning (the user's choice): run `scripts/lifeplan.py goals VAULT`, mention anything AT RISK or short in one or two lines,
 then `scripts/lifeplan.py week VAULT` and present the proposal (what time is reserved on which days). Apply only after a yes. See `rules/goals.md`.
+
+## Recovery in the routines
+- **Morning plan:** if `validate.py` shows `no-break`, `late-work` or `low-downtime` warnings, mention them in one line and offer `wellbeing --apply`
+  (a proposal). Do not nag on a `crunch` day.
+- **Evening shutdown:** sometimes ask "energy 1-5?" and record `energy_rating` in the day's frontmatter. After a heavy day, suggest a lighter next day.
+- **Weekly planning/review:** read the Recovery section; if there is no lighter day or a run of heavy days, say so before planning goals.
+See `rules/wellbeing.md`.

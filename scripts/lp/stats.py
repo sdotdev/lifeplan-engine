@@ -122,6 +122,13 @@ def weekly_review(vault_path, week_start, write=True):
                              (f" (+{G._h(pr['carry'])} carried in)" if pr["carry"] else "") +
                              (f"; short by {G._h(pr['target'] + pr['carry'] - pr['done'])}, rolls into next week (capped)"
                               if pr["done"] < pr["target"] + pr["carry"] else "; target met"))
+    from . import wellbeing as W
+    wl = W.check_week(v, week_start)
+    ratings = [int(d.front["energy_rating"]) for d in days if str(d.front.get("energy_rating", "")).isdigit()]
+    lines += ["", "## Recovery", ""]
+    lines += [f"- Energy ratings: {', '.join(map(str, ratings))} (average {sum(ratings) / len(ratings):.1f}/5)" if ratings else
+              "- Energy ratings: none logged (add `energy_rating: 1-5` to a day's frontmatter)"]
+    lines += [f"- {w.msg}" for w in wl] or ["- no recovery warnings this week"]
     lines += ["", "## Next week's one focus", "", "- ", "", "## Reflection (one line, optional)", "", "- "]
     text = "\n".join(lines) + "\n"
     path = v.p("weekly", f"{name}.md")

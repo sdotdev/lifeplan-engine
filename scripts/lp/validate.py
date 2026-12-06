@@ -145,6 +145,8 @@ def validate_day(day, profile, previous=None):
             if (cb.end, cb.tier, cb.location) != (pb.end, pb.tier, pb.location):
                 err("anchor-moved", f"anchor '{pb.title}' changed (end/tier/location)")
     # PROTECTED:END
+    from .wellbeing import check_day as _wellbeing
+    issues += _wellbeing(day, profile)       # warnings only; never errors
     return issues
 
 

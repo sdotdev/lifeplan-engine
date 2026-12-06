@@ -305,12 +305,94 @@ def cmd_goals(argv):
     return 0
 
 
+def cmd_wellbeing(argv):
+    from . import goals as G
+    from . import wellbeing as W
+    ap = argparse.ArgumentParser(prog="wellbeing", description="Check (and optionally propose fixes for) rest and recovery.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--week", action="store_true", help="also check the whole week")
+    ap.add_argument("--apply", action="store_true", help="add the proposed breathers/downtime to the day")
+    a = ap.parse_args(argv)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    now = parse_time(a.now) if a.now else (_now() if date == _today() else 0)
+    v = Vault(a.vault)
+    day = v.load_day(date)
+    issues = W.check_day(day, v.profile_for(date, day))
+    print(f"{date}: " + ("recovery looks fine" if not issues else f"{len(issues)} warning(s)"))
+    for i in issues:
+        print("   ", i)
+    if a.week:
+        for i in W.check_week(v, G.monday_of(date)):
+            print("    week:", i)
+    if a.apply:
+        res = W.propose_day(v, date, now)
+        print(res.summary)
+        if res.kind == "plan":
+            planner.apply_result(v, res)
+            _refresh_calendar(v)
+            print("applied")
+    return 0
+
+
+def cmd_undo(argv):
+    ap = argparse.ArgumentParser(prog="undo", description="Restore the previous version of a day (the current one is kept in history).")
+    ap.add_argument("vault")
+    ap.add_argument("--date", required=True)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    date = dt.date.fromisoformat(a.date)
+    hist = v.latest_history(date)
+    if not hist or not v.has_day(date):
+        print(f"nothing to undo for {date}")
+        return 1
+    cur = Day.load(v.day_path(date))
+    v.snapshot(cur)                       # so the undo itself can be undone
+    with open(hist, encoding="utf-8") as f:
+        text = f.read()
+    with open(v.day_path(date), "w", encoding="utf-8") as f:
+        f.write(text)
+    _refresh_calendar(v)
+    print(f"restored {date} from {os.path.relpath(hist, v.root)}")
+    return 0
+
+
+def cmd_agenda(argv):
+    ap = argparse.ArgumentParser(prog="agenda", description="Plain-text view of a day (or several).")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--days", type=int, default=1)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    start = dt.date.fromisoformat(a.date) if a.date else _today()
+    for n in range(a.days):
+        d = start + dt.timedelta(days=n)
+        day = v.load_day(d)
+        print(f"{d.isoformat()} {d.strftime('%a')}")
+        for t, kv in day.all_day():
+            print(f"  all day  {t}" + (f" ({kv['mode']})" if kv.get("mode") else ""))
+        for b in sorted(day.blocks, key=lambda b: b.start):
+            mark = {"done": "[x]", "skipped": "[-]", "moved": "[>]"}.get(b.status, "[ ]")
+            extra = []
+            if b.travel_buffer:
+                extra.append(f"travel {b.travel_buffer}m before")
+            if b.location:
+                extra.append(b.location)
+            if b.extra.get("goal"):
+                extra.append("goal")
+            print(f"  {fmt_time(b.start)}-{fmt_time(b.end)} {mark} {b.title}" + (f"  ({', '.join(extra)})" if extra else ""))
+        if not day.blocks and not day.all_day():
+            print("  (nothing planned)")
+    return 0
+
+
 def cmd_guardrails(argv):
     from . import guardrails
     return guardrails.main(argv)
 
 
-COMMANDS = {"week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

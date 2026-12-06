@@ -12,6 +12,7 @@ from .model import Block, Day
 from .planner import Result, Work, find_slot, fix_travel_buffers, occupancy
 from .recurrence import WEEKDAYS, parse_days
 from .util import fmt_time, parse_time, parse_time_ranges, round_up
+from .wellbeing import Settings as WellbeingSettings, demanding_minutes
 
 GOAL_KEYS = {"weekly", "min_session", "max_session", "per_day", "days", "window", "energy", "priority",
              "from", "until", "catchup", "location", "outcome", "status", "why"}
@@ -247,12 +248,18 @@ def plan_week(vault, monday, now=0, today=None):
             d = min(cands, key=lambda x: (per_day[x], x))
             day = work.day(d)
             prof_d = vault.profile_for(d, day)
+            ws = WellbeingSettings(prof_d)
+            crunch = str(day.front.get("crunch", "")).lower() in ("true", "yes", "1")
+            ba = ws.break_minutes if (ws.on and not crunch) else 0       # leave a breather after each session
+            if ws.on and not crunch and demanding_minutes(day.blocks, ws) + lowest > ws.heavy_day:
+                exhausted.add(d)         # do not stack goal time onto an already heavy day
+                continue
             size = min(g.max_session, remaining, g.per_day - per_day[d])
             t = None
             while size >= lowest:
                 for lo, hi in _windows(vault.profile, g, prof_d):
                     lo = max(lo, now) if d == today else lo
-                    t = find_slot(prof_d, occupancy(prof_d, day.blocks), size, lo, hi, g.location)
+                    t = find_slot(prof_d, occupancy(prof_d, day.blocks), size, lo, hi, g.location, ba=ba)
                     if t is not None:
                         break
                 if t is not None:
@@ -262,7 +269,8 @@ def plan_week(vault, monday, now=0, today=None):
                 exhausted.add(d)
                 continue
             day.blocks.append(Block(t, t + size, g.title, "FLEXIBLE", 0, "planned", category="goal",
-                                    location=g.location, priority=g.priority, goal=g.title))
+                                    location=g.location, priority=g.priority, goal=g.title,
+                                    buffer_after=ba if ba else None))
             fix_travel_buffers(prof_d, day.blocks, 0)
             per_day[d] += size
             remaining -= size

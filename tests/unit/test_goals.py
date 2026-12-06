@@ -125,8 +125,8 @@ class PlanTests(unittest.TestCase):
         self.assertLessEqual(sum(b.duration for _, b in goal_blocks(r)), 360)
 
     def test_priority_orders_goals_when_time_is_scarce(self):
-        v = vault("- Low | weekly=10h | days=Sun | window=09:00-12:00 | priority=5 | per_day=3h\n"
-                  "- High | weekly=10h | days=Sun | window=09:00-12:00 | priority=1 | per_day=3h\n")
+        v = vault("- Low | weekly=10h | days=Sun | window=09:00-12:20 | priority=5 | per_day=3h\n"
+                  "- High | weekly=10h | days=Sun | window=09:00-12:20 | priority=1 | per_day=3h\n")
         r = plan(v)
         self.assertEqual(sum(b.duration for _, b in goal_blocks(r, "High")), 180)
         self.assertEqual(goal_blocks(r, "Low"), [])

@@ -76,6 +76,19 @@ def lint_profile(fm):
         v = fm.get(k)
         if v is not None and not is_todo(v) and not _int_in(v, 0, 600):
             e("number", f"{k}: {v!r} must be a whole number of minutes")
+    for k, lo, hi in (("max_continuous_minutes", 30, 600), ("break_minutes", 1, 120), ("min_downtime_minutes", 0, 600),
+                      ("heavy_day_minutes", 60, 1000), ("max_week_minutes", 600, 6000), ("max_booked_percent", 30, 100)):
+        v = fm.get(k)
+        if v is not None and not is_todo(v) and not _int_in(v, lo, hi):
+            e("number", f"{k}: {v!r} must be a whole number between {lo} and {hi}")
+    if fm.get("wellbeing") is not None and str(fm["wellbeing"]).lower() not in ("on", "off") and not is_todo(fm["wellbeing"]):
+        e("wellbeing", "wellbeing must be on or off")
+    v = fm.get("evening_hard_stop")
+    if v is not None and not is_todo(v):
+        try:
+            parse_time(v)
+        except ValueError:
+            e("time", f"evening_hard_stop: {v!r} is not a time")
     if fm.get("timezone") or fm.get("tz"):
         w("timezone", "one timezone is assumed: all times are your local wall-clock time. On a trip, "
           "add the trip as an all-day `mode=away` entry and write times in the local time of where you are")
