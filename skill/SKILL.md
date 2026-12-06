@@ -36,6 +36,7 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | check commitments.md (400 days ahead) | `scripts/validate.py VAULT --commitments` |
 | build days from commitments | `scripts/lifeplan.py generate VAULT --date D --days N [--write]` |
 | reference re-plan (rules as code) | `scripts/lifeplan.py replan VAULT --now HH:MM --event JSON [--apply]` |
+| next days (`Upcoming.md`) | `scripts/lifeplan.py upcoming VAULT [--days N] [--write]` |
 | phone calendar | `scripts/ics_export.py VAULT -o lifeplan.ics` |
 | estimate error | `scripts/stats.py VAULT --write` |
 | due nudges | `scripts/nudges.py VAULT [--dedupe]` |

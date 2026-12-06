@@ -17,7 +17,7 @@ import tempfile
 
 from .model import Vault
 
-FORCE_ADD = ("calendar/*.ics", "Today.md")   # generated, git-ignored by default, but the phone reads them
+FORCE_ADD = ("calendar/*.ics", "Today.md", "Upcoming.md")   # generated, git-ignored by default, but the phone reads them
 
 
 class SyncError(RuntimeError):
@@ -85,7 +85,9 @@ def _stage(v):
     eng = v.config.get("engine_path", "engine")
     eng = eng if isinstance(eng, str) and eng else "engine"
     _git(root, "add", "-A", "--", ".", f":(exclude){eng}")
-    for pat in FORCE_ADD:
+    extra = [x for x in (v.config.get("dashboard", "Today.md"), v.config.get("upcoming", "Upcoming.md"))
+             if isinstance(x, str) and x.lower() not in ("off", "false", "no") and not x.startswith("TODO")]
+    for pat in dict.fromkeys(FORCE_ADD + tuple(extra)):
         # -f because they are git-ignored by default; harmless when nothing matches
         _git(root, "add", "-f", "--ignore-errors", "--", pat, check=False)
 

@@ -13,7 +13,7 @@ laptop, read on the phone.
 3. Never push, commit or stage `engine/`, never force-push, never rewrite history, never add a remote that is the public engine repo.
    The command refuses all of these; do not work around a refusal, report it.
 4. Run it once at the end of a planning/re-planning/update session, not after every edit. If it fails, say why in one line and leave the files alone.
-5. Generated files the phone needs (`calendar/*.ics`, `Today.md`) are git-ignored by default; `sync` force-adds them. That is intended.
+5. Generated files the phone needs (`calendar/*.ics`, `Today.md`, `Upcoming.md`) are git-ignored by default; `sync` force-adds them. That is intended.
 
 ## The phone branch
 iOS git (isomorphic-git) cannot handle submodules. `sync` therefore also publishes `sync_mobile_branch` (default `mobile`): the same files as the

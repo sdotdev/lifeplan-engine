@@ -259,6 +259,7 @@ def _refresh_calendar(v):
 
 def _refresh_dashboard(v):
     """Rewrite the at-a-glance note for today (config.md: dashboard, default Today.md; `dashboard: off` disables)."""
+    _refresh_upcoming(v)                  # independent of the Today note: `dashboard: off` does not switch it off
     rel = v.config.get("dashboard", "Today.md")
     if not isinstance(rel, str) or rel.lower() in ("off", "false", "no") or rel.startswith("TODO"):
         return None
@@ -268,6 +269,53 @@ def _refresh_dashboard(v):
     with open(out, "w", encoding="utf-8") as f:
         f.write(T.render(v, _today(), _now()))
     return out
+
+
+def _upcoming_target(v):
+    """(relative path, days) for the look-ahead note, or (None, 0) when `upcoming: off`."""
+    rel = v.config.get("upcoming", "Upcoming.md")
+    if not isinstance(rel, str) or rel.lower() in ("off", "false", "no") or rel.startswith("TODO"):
+        return None, 0
+    try:
+        n = int(v.config.get("upcoming_days", 7))
+    except (TypeError, ValueError):
+        n = 7
+    return rel, max(1, min(n, 31))
+
+
+def _refresh_upcoming(v):
+    rel, n = _upcoming_target(v)
+    if not rel:
+        return None
+    from . import today as T
+    out = v.p(rel)
+    os.makedirs(os.path.dirname(out) or v.root, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(T.render_upcoming(v, _today(), n))
+    return out
+
+
+def cmd_upcoming(argv):
+    from . import today as T
+    ap = argparse.ArgumentParser(prog="upcoming", description="The next few days at a glance (default 7; config.md: upcoming_days).")
+    ap.add_argument("vault")
+    ap.add_argument("--days", type=int, default=None, help="how many days after today (1-31)")
+    ap.add_argument("--date", default=None, help="treat this as today")
+    ap.add_argument("--write", action="store_true", help="write the note (config.md: upcoming, default Upcoming.md)")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    today = dt.date.fromisoformat(a.date) if a.date else _today()
+    rel, n = _upcoming_target(v)
+    days = a.days or n or 7
+    text = T.render_upcoming(v, today, days)
+    if a.write:
+        rel = rel or "Upcoming.md"
+        with open(v.p(rel), "w", encoding="utf-8") as f:
+            f.write(text)
+        print("wrote", rel)
+    else:
+        print(text)
+    return 0
 
 
 def cmd_today(argv):
@@ -604,7 +652,7 @@ def cmd_guardrails(argv):
     return guardrails.main(argv)
 
 
-COMMANDS = {"sync": cmd_sync, "learn": cmd_learn, "coach": cmd_coach, "today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"upcoming": cmd_upcoming, "sync": cmd_sync, "learn": cmd_learn, "coach": cmd_coach, "today": cmd_today, "upgrade": cmd_upgrade, "wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 

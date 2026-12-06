@@ -223,10 +223,19 @@ def _m9(c):
     nl = "\r\n" if "\r\n" in text[:300] else "\n"
     new = set_frontmatter_line(text, "sync", "sync: off                    # off | git. `scripts/lifeplan sync` pushes this private vault to its own git remote (never the engine)")
     new = set_frontmatter_line(new, "sync_mobile_branch", "sync_mobile_branch: mobile   # branch for the phone: same files without the engine submodule (empty = none)")
+    new = set_frontmatter_line(new, "upcoming_days", "upcoming_days: 7            # how many days ahead Upcoming.md shows (1-31)")
+    new = set_frontmatter_line(new, "upcoming", "upcoming: Upcoming.md       # the look-ahead note, refreshed with Today.md; `upcoming: off` disables")
     if new != text:
         c.write("config.md", new)
-        c.note("added `sync: off` and `sync_mobile_branch: mobile` to config.md (nothing is pushed until you set `sync: git`)")
-    return ["Phone sync is available but OFF. To read your vault in Obsidian on a phone through git, create a PRIVATE git remote for the vault, "
+        c.note("added `sync: off`, `sync_mobile_branch: mobile`, `upcoming_days: 7` and `upcoming: Upcoming.md` to config.md (nothing is pushed until you set `sync: git`)")
+    if c.exists(".gitignore"):
+        gi = c.read(".gitignore")
+        if "Upcoming.md" not in gi.split("\n"):
+            gnl = "\r\n" if "\r\n" in gi else "\n"
+            c.write(".gitignore", gi.rstrip("\r\n") + gnl + "# lifeplan: generated look-ahead note" + gnl + "Upcoming.md" + gnl)
+            c.note("updated .gitignore (Upcoming.md is generated)")
+    return ["New: `Upcoming.md` (or `scripts/lifeplan upcoming --days N`) shows the next 7 days at a glance; change `upcoming_days` in config.md.",
+            "Phone sync is available but OFF. To read your vault in Obsidian on a phone through git, create a PRIVATE git remote for the vault, "
             "set `sync: git` in config.md, then run `scripts/lifeplan sync` after planning. See engine/skill/rules/sync.md and the vault's MOBILE.md."]
 
 

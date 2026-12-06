@@ -291,3 +291,9 @@ Validate + leak-check run before the commit. The agent runs it once per session 
 Rejected: Obsidian Sync (paid), auto-push on every change (surprising, outward-facing), pushing from a watcher, a wrapper change (the existing pass-through already routes `sync` to the engine, so no wrapper migration), a bidirectional merge of phone edits (conflict-prone; the phone is a reader).
 **Honest limits.** Pull-based on the phone; obsidian-git on iOS is documented by its author as unstable on large repos; not tested on a real device from the build environment.
 
+**Look-ahead (`Upcoming.md`), same release.** The phone calendar shows future days but only as a grid; the owner also wants to see the next few days at a glance.
+Decision: a second derived note beside Today.md, same ingredients (`budget`, `_leaves`, `_heads_up`, coaching peek) rendered compactly per day, default 7 days, clamped 1-31.
+It shows only the skeleton (fixed things and goal time) rather than every block, so seven days stay one screen. Unplanned days come from `load_day`'s routine generation and are labelled as such,
+and get no wellbeing heads-ups (they are forecasts, not plans). It is refreshed wherever Today.md is, independent of `dashboard: off`. Nothing is stored; the coaching ladder is only peeked at, as in Today.md.
+Rejected: one long note per week (too long to scan on a phone), listing every block (duplicates the calendar), warning on routine-generated days (noise about days that will change).
+
