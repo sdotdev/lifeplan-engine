@@ -610,9 +610,11 @@ class Vault:
             lo, hi = c.windows[0]
             dur = int(c.kv["duration"])
             kv = {k: v for k, v in kv.items() if k != "travel_buffer"}
-            t = find_slot(prof, occupancy(prof, blocks), dur, lo, min(hi, prof.sleep), kv.get("location", "any") or "any")
+            hloc = kv.get("location", "any")      # one value for searching AND for the block ('' = home, absent = any)
+            t = find_slot(prof, occupancy(prof, blocks), dur, lo, min(hi, prof.sleep), hloc,
+                          rb=int(kv.get("return_buffer", 0) or 0), ba=int(kv.get("buffer_after", 0) or 0))
             if t is not None:
-                blocks.append(Block(t, t + dur, c.title, tier, 0, "planned", **{**kv, "location": kv.get("location", "")}))
+                blocks.append(Block(t, t + dur, c.title, tier, 0, "planned", **{**kv, "location": hloc}))
         fix_travel_buffers(prof, blocks, 0)
         d.set_blocks(blocks)
         d.set_all_day(allday)

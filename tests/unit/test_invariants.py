@@ -137,6 +137,61 @@ class InvariantTests(unittest.TestCase):
         v, r = self.replan("11:40", {"type": "extend", "block": "Reading", "minutes": 240})
         self.check_days(v, r.days, "droppable overlap")
 
+    # --- regressions from code review ----------------------------------------------------------------
+    def vault_with(self, blocks, inbox=None, commitments=None):
+        import os
+        path = fake_vault(note(*blocks))
+        if inbox is not None:
+            open(os.path.join(path, "inbox.md"), "w").write("# Inbox\n\n" + "\n".join(inbox) + "\n")
+        if commitments is not None:
+            open(os.path.join(path, "commitments.md"), "w").write(commitments)
+        return Vault(path)
+
+    def test_new_item_reserves_its_own_buffer_after(self):
+        v = self.vault_with(["- 11:00-12:00 | Wall | tier=ANCHOR | travel_buffer=0 | status=planned"])
+        sol = planner.solve_day(v.profile_for(D), v.load_day(D).blocks, 8 * 60,
+                                [{"title": "T", "duration": 60, "buffer_after": 30, "location": "", "earliest": 9 * 60 + 45}])
+        nb = sol.placed_new[0]
+        # 09:45-10:45 + 30 buffer would run into the 11:00 anchor, so it must go after it
+        self.assertGreaterEqual(nb.start, 12 * 60)
+
+    def test_after_a_movable_predecessor(self):
+        v = self.vault_with(["- 11:00-12:00 | Draft | tier=FLEXIBLE | travel_buffer=0 | status=planned"])
+        r = planner.replan(v, D, "09:30", {"type": "add", "title": "Review", "duration": 30, "after": "Draft",
+                                           "location": "", "earliest": 10 * 60})
+        by = {b.title: b for b in r.days[D].blocks}
+        self.assertGreaterEqual(by["Review"].start, by["Draft"].end)
+
+    def test_overrun_skip_needs_approval(self):
+        v = self.vault_with(["- 09:00-10:00 | Work | tier=FLEXIBLE | travel_buffer=0 | status=planned",
+                             "- 10:00-10:30 | Call | tier=FLEXIBLE | travel_buffer=0 | status=planned | with=Pat"])
+        r = planner.replan(v, D, "10:15", {"type": "extend", "block": "Work", "minutes": 45})
+        self.assertFalse(r.auto_apply)
+        self.assertIn("Call", r.dropped)
+
+    def test_scheduler_respects_predecessor_already_planned(self):
+        v = self.vault_with(["- 11:00-12:00 | Draft | tier=FLEXIBLE | travel_buffer=0 | status=planned"],
+                            inbox=["- [ ] Review | duration=30 | location= | after=Draft"])
+        r = planner.schedule_inbox(v, D, 10 * 60)
+        by = {b.title: b for d in r.days.values() for b in d.blocks}
+        self.assertGreaterEqual(by["Review"].start, 12 * 60)
+        self.assertEqual(by["Review"].extra.get("after"), "Draft")
+
+    def test_scheduler_keeps_unplaceable_remainder_in_inbox(self):
+        v = self.vault_with([], inbox=["- [ ] Big | duration=105 | location=any | min_chunk=30 | due=2026-03-11 22:00"])
+        # leave only 90 minutes before the deadline
+        v2 = self.vault_with(["- 12:00-21:00 | Wall | tier=ANCHOR | travel_buffer=0 | status=planned"],
+                             inbox=["- [ ] Big | duration=105 | location= | min_chunk=30 | due=2026-03-11 22:30"])
+        r = planner.schedule_inbox(v2, D, 12 * 60)
+        self.assertNotIn("Big", r.inbox_done)
+        self.assertTrue(any("At risk" in a for a in r.attention))
+
+    def test_habit_location_is_consistent(self):
+        v = self.vault_with([], commitments="- Wed 09:00-10:00 | Lecture | location=Campus | travel=25\n"
+                                            "- Wed any | Reading | duration=60 | window=10:00-12:00 | tier=FLEXIBLE\n")
+        day = v.generate_day(D)
+        self.assertEqual([i for i in validate_day(day, v.profile_for(D, day)) if i.level == "error"], [])
+
     def test_guardrail_lock(self):
         self.assertEqual(guardrails.check(), [],
                          "A protected invariant changed. STOP: ask the human. If they approved it, run "
