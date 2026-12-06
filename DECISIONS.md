@@ -36,6 +36,45 @@ Triggered by a real failure: a vault could not say "training on the 1st and 3rd 
 - **Not modelled (yet)**: timezones/DST (out of scope), "Nth weekday from the end other than last", weekly quotas, public-holiday calendars (use `off` lines), per-occurrence overrides other than `except` + a one-off `on=` line.
 - **Safety net in the rules**: the skill is told never to work around a missing recurrence feature by hand-copying items into daily notes.
 
+## Goals and week planning (researched, then built)
+The ask: manage big goals (a business) as first-class things with deliberate weekly time **around** fixed commitments, not just filling gaps. This
+moves "whole-week planning" from out of scope into scope (the one-day-at-a-time replanner stays; the week planner sits on top of it).
+
+**Researched** (public pages only; no code or text copied): Reclaim.ai's help on [Habits vs Tasks vs Focus Time](https://help.reclaim.ai/en/articles/11325700-habits-vs-tasks-vs-focus-time-when-to-use-each-in-reclaim)
+and [Focus Time](https://help.reclaim.ai/en/articles/6332766-how-to-use-reclaim-habits-to-create-focus-time); Motion/Sunsama comparisons ([Reclaim vs Motion](https://reclaim.ai/blog/motion-vs-reclaim),
+[Sunsama vs Reclaim](https://reclaim.ai/blog/sunsama-vs-reclaim)); the 12 Week Year weekly execution routine and scorecard ([overview](https://monday.com/blog/12-week-year-time-management-system));
+the GTD weekly review ([Todoist summary](https://todoist.com/productivity-methods/weekly-review)). I know OKRs, PARA and "ideal week" templates from general knowledge and did not fetch sources for them.
+
+**Adopted**
+- **A weekly target per goal that the scheduler defends** (Reclaim "proactive" Focus: a weekly goal, min/max session, ideal hours per day). Here: `weekly`, `min_session`, `max_session`, `per_day`.
+  Chosen over "reactive" (only reserve when at risk) because the user wants the time protected up front.
+- **Ideal-week constraints as data**, not a template you must keep copying: `days` and `window` say when a goal may happen; `energy` prefers the high-energy window.
+- **Habits vs tasks vs focus** distinction: our inbox (deadline tasks) and habits (commitments) already exist; goals are the third kind, "general protection of deep work toward an outcome".
+- **Scorecard and weekly review** (12 Week Year, GTD): done vs target per goal is in the weekly review; the weekly planning routine is a ritual (`rules/routines.md`).
+- **Milestones with an hours estimate** to answer "is the date realistic?": hours needed per week to hit the due date versus the weekly target, flagged AT RISK. This is the long-term view without a goal cascade.
+- **Shortfall rolls forward, capped** (`catchup`, default half of `weekly`): a missed week raises the next one a little, never into an impossible week. A week with no notes carries nothing.
+- **Away days scale the target** (all-day `mode=away` days do not count), so a holiday does not create a phantom shortfall.
+
+**Not adopted (and why)**
+- Motion-style continuous auto-rescheduling of everything: against ask-before-big-changes. The week plan is **always a proposal**; applying needs a yes.
+- Reclaim's "move a block and it locks": our blocks are already frozen once started/done, and anchors never move. Goal blocks are FLEXIBLE (they slide, are never dropped).
+- 12-week cycles/OKR trees/PARA folders: a different product; `from`/`until` and milestones cover the need without a hierarchy.
+- Auto-raising targets from history: surfaced in the report and weekly review, changed only by the person.
+
+**Design choices**
+- `goals.md` uses the same one-line `key=value` style as commitments, with indented milestones; unknown fields and bare numbers (`weekly=10`) are errors, because a silently ignored target is the worst failure here.
+- Goal sessions are ordinary blocks (`category=goal | goal=<Title>`), so the validator, replanner, travel rules, ICS and stats all apply unchanged; the invariants are untouched.
+- Session placement: goals by priority; each session goes to the allowed day with the least goal time so far (spreads work), earliest feasible slot in the window; only the last session may be shorter than `min_session` (floor 30 min).
+- Capacity honesty: if the target cannot fit, the plan says how short it is and offers lowering the target, widening days/window, or freeing time.
+
+## Obsidian calendar (Full Calendar Remastered)
+Researched the plugin's [docs](https://obsidian-full-calendar-remastered.github.io/plugin-full-calendar/): its **Full Note** source wants one note per event with `title/date/startTime/endTime/allDay` frontmatter,
+its **Daily Note** source wants checklist lines under a heading (`- 09:00 - 10:30 Title` or inline `[startTime:: ]` fields), and it can read a **local ICS file by vault-relative path**, read-only.
+Our daily note is one file with many pipe-separated block lines, which neither note-based source can read without rewriting our format (and a rewrite would break the validator's single parsed syntax).
+**Chosen: the local ICS source.** The engine writes `calendar/lifeplan.ics` into the vault (config `calendar_ics`) and refreshes it after every applied change (`replan`, `schedule`, `week`) and on `lifeplan.py calendar`.
+It carries timed blocks, travel events, goal sessions (with `goal=` in the description) and all-day entries, so Obsidian shows exactly what the phone calendar shows. Read-only inside Obsidian by design: edits go through the planner.
+I did not hand-write the plugin's `data.json` because its schema is not documented; the vault README gives the two-step setup instead.
+
 ## Return travel, locations and the "does everything work" upgrade
 Prompted by a real miss: the engine checked the trip *out* to a commitment but not the trip *home*, so a 20 minute
 drive back from training was never accounted for. Decisions:
@@ -73,7 +112,7 @@ note here. Honest limit: this stops accidental weakening and makes deliberate we
   day's times where you will be. A real timezone model would touch every comparison and is not worth it for a personal planner.
 - **Other people's calendars / availability** (no sync, no free-busy): `with=` only controls the ask-before-changing boundary.
 - **Travel from live traffic**: travel times are static numbers (optionally off-peak/peak), not looked up.
-- **Whole-week optimisation**: one day at a time plus spill and the deadline scheduler; no global re-optimisation.
+- **Global whole-week optimisation**: the week planner reserves goal time greedily by priority and does not re-shuffle fixed work or search for the mathematically best week.
 - **Recurring tasks with completion-based schedules** ("every 2 weeks after I last did it"): use `every=2w` with an anchor date and re-anchor by hand.
 - **Events longer than 24 hours as a timed block**: use an all-day entry.
 - **Natural-language parsing**: the LLM's job; `interpret()` is only a regex fallback.

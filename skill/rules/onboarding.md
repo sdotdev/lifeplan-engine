@@ -20,3 +20,9 @@ for each, and accept "skip" / "default". Never block the user on an answer.
 After the interview: show the filled `profile.md` and `commitments.md` in a few lines, ask "look right?", then
 run `validate.py VAULT --commitments`, generate today's note from the commitments and run the validator.
 Personal details stay in the user's private vault. Never write them into the engine repo.
+
+## Goals (after profile and commitments)
+Ask once: "Is there something big you want steady time for each week (a business, a thesis, a skill)?" For each: a name, roughly how many
+hours a week, which days and times of day suit it, and an outcome or first milestone with a rough date. Write it to `goals.md` (see
+`rules/goals.md`), run `validate.py VAULT`, then offer to run the first weekly plan. Never invent targets: if they are unsure, suggest 3-5
+hours a week and say it can change.

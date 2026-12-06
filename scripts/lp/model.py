@@ -454,6 +454,7 @@ class Vault:
         self.stats_fm = self._fm("stats.md")
         self.commitments = self._load_commitments()
         self.inbox = self._load_inbox()
+        self.goals, self.goal_errors = self._load_goals()
 
     def p(self, *parts):
         return os.path.join(self.root, *parts)
@@ -503,6 +504,14 @@ class Vault:
             kv = dict(s.split("=", 1) for s in segs[1:] if "=" in s)
             out.append(InboxItem(segs[0], kv, m.group(1) == "x", ln))
         return out
+
+    def _load_goals(self):
+        from .goals import parse_goals  # local import: goals imports model
+        path = self.p("goals.md")
+        if not os.path.exists(path):
+            return [], []
+        with open(path, encoding="utf-8") as f:
+            return parse_goals(f.read())
 
     def open_inbox(self):
         return [i for i in self.inbox if not i.done]

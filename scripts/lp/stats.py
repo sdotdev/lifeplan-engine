@@ -112,6 +112,16 @@ def weekly_review(vault_path, week_start, write=True):
     lines += ["", "## Re-plans this week", ""] + ([f"- {c}" for c in changes] or ["- none"])
     lines += ["", "## Check-ins", ""]
     lines += [f"- {d}: {q} -> {a or '(skipped)'}" for d, q, a in checkins] or ["- none"]
+    if v.goals:
+        from . import goals as G
+        lines += ["", "## Goals", ""]
+        for g in v.goals:
+            if g.active:
+                pr = G.progress(v, g, week_start)
+                lines.append(f"- {g.title}: {G._h(pr['done'])} done of {G._h(pr['target'])}" +
+                             (f" (+{G._h(pr['carry'])} carried in)" if pr["carry"] else "") +
+                             (f"; short by {G._h(pr['target'] + pr['carry'] - pr['done'])}, rolls into next week (capped)"
+                              if pr["done"] < pr["target"] + pr["carry"] else "; target met"))
     lines += ["", "## Next week's one focus", "", "- ", "", "## Reflection (one line, optional)", "", "- "]
     text = "\n".join(lines) + "\n"
     path = v.p("weekly", f"{name}.md")

@@ -13,7 +13,8 @@ use them without Claude-specific packaging. Read them in this order, then act:
 3. `rules/checkins.md` - the one-question-a-day check-in and the planned-vs-actual log
 4. `rules/onboarding.md` - interview flow when `profile.md` / `commitments.md` are empty or TODO
 5. `rules/routines.md` - morning plan, midday check, evening shutdown, and the proactive watcher
-6. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
+6. `rules/goals.md` - goals, weekly planning, defended goal time, progress and the long-term view
+7. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.
@@ -35,6 +36,9 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | estimate error | `scripts/stats.py VAULT --write` |
 | due nudges | `scripts/nudges.py VAULT [--dedupe]` |
 | fire nudges on time | `scripts/watch.py VAULT [--once]` |
+| reserve goal time for a week (proposal) | `scripts/lifeplan.py week VAULT [--monday D] [--apply]` |
+| goal progress, capacity, milestone risk | `scripts/lifeplan.py goals VAULT` |
+| calendar file for Obsidian's Full Calendar | `scripts/lifeplan.py calendar VAULT` |
 | pick a check-in question | `scripts/lifeplan.py checkin VAULT --write` |
 
 The `replan` helper is the deterministic reference implementation of `rules/replanning.md`.

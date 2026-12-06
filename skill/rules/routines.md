@@ -25,3 +25,7 @@ Compare the plan with reality: mark finished blocks `done` (with `actual` when i
 Nudges come from `scripts/watch.py` (fires each nudge once, on time, re-reading the vault every tick so edits take
 effect immediately) or from any scheduler calling `scripts/nudges.py --dedupe`. A scheduled agent run at wake time
 ("plan my day") plus the watcher gives a closed loop with no database: the files are the API.
+
+## Weekly planning (goals)
+Sunday evening or Monday morning (the user's choice): run `scripts/lifeplan.py goals VAULT`, mention anything AT RISK or short in one or two lines,
+then `scripts/lifeplan.py week VAULT` and present the proposal (what time is reserved on which days). Apply only after a yes. See `rules/goals.md`.

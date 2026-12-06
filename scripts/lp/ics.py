@@ -56,7 +56,8 @@ def day_events(day, lead=10, include_travel=True):
             continue
         uid = hashlib.sha1(f"{day.date}|{b.title}|{b.start}".encode()).hexdigest()[:16] + "@lifeplan"
         stamp = _dt(day.date, 0)
-        desc = f"tier={b.tier}; status={b.status}" + (f"; with={b.with_}" if b.with_ else "")
+        desc = (f"tier={b.tier}; status={b.status}" + (f"; with={b.with_}" if b.with_ else "") +
+                (f"; goal={b.extra['goal']}" if b.extra.get("goal") else ""))
         lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{stamp}Z",
                   f"DTSTART:{_dt(day.date, b.eff_start)}", f"DTEND:{_dt(day.date, b.eff_end)}",
                   f"SUMMARY:{_esc(b.title)}", f"DESCRIPTION:{_esc(desc)}",

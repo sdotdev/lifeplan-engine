@@ -85,6 +85,11 @@ Approval required. Anchors stay put but are listed as "tell the people involved 
 Meals stay. Gym and DROPPABLE blocks are skipped. Other FLEXIBLE blocks are deferred to the next days
 with room (or the inbox). Offer rest, not a pep talk.
 
+## 5a. Goal blocks
+Blocks with `goal=` (category `goal`) are defended time: FLEXIBLE, never cut as droppables, slid later before other flexible work of
+equal or lower priority is disturbed, and carried over at shutdown. Missing goal time is a shortfall that rolls forward (`goals.md`
+rules), not something to silently drop.
+
 ## 5b. Pause
 `pause` (stopped part-way, or interrupted): mark the running block `done` with `actual` ending now, and schedule the
 remainder as a new item "<Title> (rest)" by the normal placement order.

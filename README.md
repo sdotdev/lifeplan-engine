@@ -60,6 +60,12 @@ including the trip home before bed. Inbox items take `priority`, `energy`, `afte
 `lifeplan.py schedule` plans the inbox against deadlines. Timezones are out of scope (see `DECISIONS.md`).
 `validate.py VAULT --commitments` lints the file by generating the next 400 days. Syntax: `skill/rules/vault-model.md`.
 
+## Goals and weekly planning
+`goals.md` holds the big things (a business, a thesis) with a weekly time target, session sizes, days/window and milestones.
+`lifeplan.py week VAULT` proposes protected goal blocks around your commitments; `lifeplan.py goals VAULT` shows progress, the free time
+actually available in coming weeks, and whether milestone dates are realistic. Shortfalls roll forward (capped). See `skill/rules/goals.md`.
+`lifeplan.py calendar VAULT` writes `calendar/lifeplan.ics`, which Obsidian's Full Calendar plugin can show as a visual calendar.
+
 ## Scripts (all take a vault path)
 | script | what it does |
 |---|---|
@@ -69,7 +75,7 @@ including the trip home before bed. Inbox items take `priority`, `energy`, `afte
 | `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
 | `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
-| `lifeplan.py generate\|replan\|schedule\|checkin\|guardrails ...` | reference replanner, deadline scheduler, check-in picker, and the invariant tripwire check (the rules as code). |
+| `lifeplan.py generate\|replan\|schedule\|week\|goals\|calendar\|checkin\|guardrails ...` | reference replanner, deadline scheduler, week planner for goals, goal report, calendar file, check-in picker, and the invariant tripwire check (the rules as code). |
 
 ## Proactive layer: the watcher and notifiers
 `scripts/watch.py VAULT` is a small standard-library watcher (idea borrowed from file-watcher planners: the filesystem is the API).

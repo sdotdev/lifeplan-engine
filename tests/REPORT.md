@@ -4,7 +4,7 @@
 
 | suite | result |
 |---|---|
-| unit tests | 158/158 passed |
+| unit tests | 178/178 passed |
 | scenarios | 25/25 passed (239 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
@@ -25,6 +25,7 @@
 | commitments lint catches overlaps, typos, loops, never-applying rules | **code** | `test_recurrence.py` |
 | travel both ways incl. the trip home before bed; return_buffer, buffer_after, variable travel | **code** | `test_travel.py`, scenario 22 |
 | priorities, energy, duration ranges, `after`, pause, deadline scheduler with splitting, day overrides, past-midnight | **code** | `test_wave2.py` |
+| goals: parsing and errors, weekly target reserved as defended blocks around commitments, limits/windows/energy/priority, progress, capped carry-over, away-day scaling, shortfall reporting, milestone risk, ICS | **code** | `test_goals.py` |
 | input hardening: clear errors for profile/inbox/config/day fields, timezone refusal | **code** | `test_lint.py`, `test_recurrence.py` |
 | hard invariants hold under random events; protected invariants unchanged | **code** | `test_invariants.py` (seeded fuzz + `guardrails.lock` tripwire) |
 | one check-in question per day | **code** | scenario 18, unit tests |
@@ -38,7 +39,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 12
+- `builtins`: 13
 
 ## Scenarios
 

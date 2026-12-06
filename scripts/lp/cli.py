@@ -47,7 +47,11 @@ def cmd_validate(argv):
     from .lint import lint_vault
     li = lint_vault(a.vault)
     lerrs = [i for i in li if i.level == "error" or (a.strict and i.level == "warn")]
-    print(f"{'FAIL' if lerrs else 'ok  '} profile / inbox / config")
+    from .goals import lint_goals
+    from .lint import LintIssue
+    li += [LintIssue(l, c, m) for l, c, m in lint_goals(Vault(a.vault))]
+    lerrs = [i for i in li if i.level == "error" or (a.strict and i.level == "warn")]
+    print(f"{'FAIL' if lerrs else 'ok  '} profile / inbox / config / goals")
     for i in li:
         print("   ", i)
     bad += bool(lerrs)
@@ -212,6 +216,7 @@ def cmd_replan(argv):
             print("choose --option N to apply")
             return 2
         planner.apply_result(v, res, a.option)
+        _refresh_calendar(v)
         print("applied")
     return 0
 
@@ -233,7 +238,70 @@ def cmd_schedule(argv):
         print("  *", c)
     if a.apply and res.kind == "plan":
         planner.apply_result(v, res)
+        _refresh_calendar(v)
         print("applied")
+    return 0
+
+
+def _refresh_calendar(v):
+    """Keep the calendar file for Obsidian's Full Calendar plugin current (config.md: calendar_ics)."""
+    rel = v.config.get("calendar_ics")
+    if rel and isinstance(rel, str) and not rel.startswith("TODO"):
+        out = v.p(rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        from .ics import export_vault
+        export_vault(v.root, out)
+        return out
+
+
+def cmd_calendar(argv):
+    ap = argparse.ArgumentParser(prog="calendar", description="Write the .ics that Obsidian's Full Calendar reads.")
+    ap.add_argument("vault")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    out = _refresh_calendar(v)
+    if not out:
+        from .ics import export_vault
+        out = v.p("calendar", "lifeplan.ics")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        export_vault(v.root, out)
+    print("wrote", os.path.relpath(out, v.root))
+    return 0
+
+
+def cmd_week(argv):
+    from . import goals as G
+    ap = argparse.ArgumentParser(prog="week", description="Reserve goal time for a week around your commitments.")
+    ap.add_argument("vault")
+    ap.add_argument("--monday", default=None, help="Monday of the week (default: this week)")
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--today", default=None, help="pretend today is this date (testing)")
+    ap.add_argument("--apply", action="store_true")
+    a = ap.parse_args(argv)
+    today = dt.date.fromisoformat(a.today) if a.today else _today()
+    monday = dt.date.fromisoformat(a.monday) if a.monday else G.monday_of(today)
+    now = parse_time(a.now) if a.now else (_now() if monday <= today <= monday + dt.timedelta(days=6) else 0)
+    v = Vault(a.vault)
+    res = G.plan_week(v, monday, now, today=max(monday, today))
+    print(res.summary)
+    for c in res.changes:
+        print("  *", c)
+    if a.apply and res.kind == "plan":
+        planner.apply_result(v, res)
+        _refresh_calendar(v)
+        print("applied")
+    return 0
+
+
+def cmd_goals(argv):
+    from . import goals as G
+    ap = argparse.ArgumentParser(prog="goals", description="Goal progress, upcoming capacity and milestone risk.")
+    ap.add_argument("vault")
+    ap.add_argument("--today", default=None)
+    ap.add_argument("--weeks", type=int, default=4)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    print(G.report(v, dt.date.fromisoformat(a.today) if a.today else _today(), a.weeks))
     return 0
 
 
@@ -242,7 +310,7 @@ def cmd_guardrails(argv):
     return guardrails.main(argv)
 
 
-COMMANDS = {"guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+COMMANDS = {"week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
             "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 
