@@ -200,6 +200,21 @@ Not reviewed in depth: the "Daily Planner" skill, Iantha, and the paid planners 
 - Honest limits: the detectors are heuristics; they only see exact repeats (same title, time, place); a goal that was tracked by hand is not converted to `goals.md`; the
   container detector only wraps same-tier runs at one place that repeat on 2+ future days; a child can be marked done/skipped by editing its `status=`.
 
+## A calmer calendar (research and choices)
+The first real calendar was a wall: every block the same blue, a container and its children stacked on top of each other, travel as loud as school,
+nothing saying what matters now. Research (Sunsama, Motion, Reclaim, Akiflow, Fantastical, time-blocking writing) agrees on a few things:
+colour should mean one thing (type of time, not priority noise), a calendar is for detail and a **separate short daily view** is for orientation (Sunsama's
+daily planning, Akiflow's focus/now), the past should recede and the present should be findable, and fewer, shorter labels beat dense ones.
+- **Full Calendar colours a whole source, not single events** (docs: categories are colour-by-title-prefix and only via its settings UI; no per-event colour from an `.ics`).
+  So the portable lever is *one `.ics` per lane* (fixed / flexible / focus / rest / quiet), each added as a source with its own colour. The five hex colours are suggestions in the README;
+  the plugin's settings cannot be seeded safely from here, so the user adds the five sources once.
+- **Containers**: children are the events; the parent is one all-day line (name, span, place). Side-by-side overlap in the time grid is gone.
+- **Travel and optional things are quiet** (faint lane, one short event "→ School (50m)"); done things get a tick; one icon per category (switch off with `calendar_icons: off`).
+- **`Today.md` overview** instead of more calendar detail: now/next, up to three things that matter, the shape of the day by lane, free windows, a morning/afternoon/evening timeline with children, and at most three plain-words heads-ups. It says when it was generated (a static file cannot know the time).
+- **CSS snippet** using FullCalendar's stable class names only: more air, softer blocks, `.fc-event-past` fades, a clear now line. Optional; not required for the lanes.
+- Rejected: per-event colour hacks via title prefixes (needs a plugin setting per category and mutates notes), a custom Obsidian plugin (too heavy for a markdown-first system), a live clock-based "now" (needs a plugin or a running process).
+- Honest limit: colour needs the one-time setup in Obsidian; the phone feed (`lifeplan.ics`) stays uncoloured by design.
+
 ## What was verified by what
 See `tests/REPORT.md`. Short version: all rules are verified through the code reference implementation. **No LLM was run**: the `claude` CLI in the build container was not signed in. `tests/run_scenarios_llm.py` is written for that but has never been executed, so treat it as untested.
 

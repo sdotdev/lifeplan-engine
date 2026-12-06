@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -171,12 +171,37 @@ def _m6(c):
     return []
 
 
+SNIPPET_REL = ".obsidian/snippets/lifeplan-calendar.css"
+
+
+def _m7(c):
+    """A calmer calendar: the CSS snippet, git-ignoring the generated Today.md, and what to click in Obsidian."""
+    att = []
+    if not c.exists(SNIPPET_REL):
+        with open(os.path.join(ROOT, "templates", "obsidian", "lifeplan-calendar.css"), encoding="utf-8") as f:
+            c.write(SNIPPET_REL, f.read())
+        c.note("added the calmer-calendar CSS snippet (.obsidian/snippets/lifeplan-calendar.css)")
+    if c.exists(".gitignore"):
+        gi = c.read(".gitignore")
+        add = [l for l in ("Today.md", "!.obsidian/snippets/", "!.obsidian/snippets/lifeplan-calendar.css") if l not in gi.split("\n")]
+        if add:
+            nl = "\r\n" if "\r\n" in gi else "\n"
+            c.write(".gitignore", gi.rstrip("\r\n") + nl + "# lifeplan: generated overview note; keep the calendar snippet" + nl + nl.join(add) + nl)
+            c.note("updated .gitignore (Today.md is generated; the calendar snippet is kept)")
+    att.append("Calmer calendar: in Obsidian > Full Calendar, replace the single lifeplan.ics source with the five lanes "
+               "calendar/lifeplan-fixed.ics, -flexible.ics, -focus.ics, -rest.ics, -quiet.ics, each with its own colour "
+               "(suggested: slate #6B7A90, blue #6FA8DC, violet #8B5CF6, green #7BC8A4, grey #B0B5BC). Run `scripts/lifeplan calendar` first. "
+               "Then Settings > Appearance > CSS snippets > switch on 'lifeplan-calendar'. `Today.md` is the one-screen overview (now/next, what matters).")
+    return att
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
     4: ("Rest and recovery", _m4),
     5: ("Update command and versioning", _m5),
     6: ("Nested blocks and improvement proposals", _m6),
+    7: ("A calmer calendar and a Today overview", _m7),
 }
 
 
