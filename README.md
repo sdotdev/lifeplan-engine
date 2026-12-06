@@ -76,6 +76,19 @@ heavy days; `lifeplan.py wellbeing VAULT --week` adds week checks (no lighter da
 breathers and a bounded downtime block; goal sessions leave breathers too. `crunch: true` opts a day out. Settings and rationale: `skill/rules/wellbeing.md`.
 Also: `lifeplan.py undo --date D` restores the previous version of a day, `agenda` prints a day as plain text.
 
+## It learns how you work, and coaches (opt-in, transparent)
+The engine can learn *you*, not just fill gaps: when you do demanding work best, which kinds of blocks overrun and why, which breaks you skip, how your
+real wake/bed times drift from the plan, when goal sessions actually get done, and more. It can also coach: a gentle "here is what I'm noticing, and
+what you could do" when a task keeps slipping, a goal keeps falling short, a milestone is out of reach, rest keeps getting skipped, or you plan far more
+than you finish, plus "going well" notes. **`learning.md` is the one place that controls it** and explains it in plain words.
+- Off until you say yes (`scripts/lifeplan learn on`, `coach on`); a switch per signal and per coaching pattern; retention; `learn forget ... --yes`.
+- Everything is plain text in your vault: `learning/ledger/` (one line per block/day: categories and numbers, never titles/notes/people/places),
+  `learning/insights.md` (patterns with evidence and confidence), `learning/choices.md` (the only thing that changes planning; delete a line to undo).
+- Proposals only. Approved insights adjust estimates and preferred time windows; they never move anchors, meals or sleep, and never decide for you.
+  Coaching never changes anything at all and is rate-limited (3 a week, each shown at most 3 times, then silent).
+- It never leaves the vault: the public engine contains no personal data (the leak-check refuses ledger files).
+Rules for agents: `skill/rules/learning.md`. Rationale and the research behind it: `DECISIONS.md`.
+
 ## Keeping a vault up to date
 Every engine version has a schema number (`SCHEMA_VERSION`, listed with what changed in `CHANGELOG.md`). A vault
 records its own in `config.md` (`schema_version`; absent means 1). In a vault, `scripts/lifeplan update` pulls the
@@ -104,6 +117,7 @@ with it, have their own status, and breaks inside count as breaks. Works in dail
 | `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
 | `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
+| `lifeplan.py learn\|coach` | the learning ledger and insights (`learn`), approving/declining them, forecasts, and gentle coaching (`coach`); see above. |
 | `lifeplan.py generate\|replan\|schedule\|week\|goals\|wellbeing\|agenda\|undo\|calendar\|checkin\|guardrails ...` | reference replanner, deadline scheduler, week planner for goals, goal report, calendar file, check-in picker, and the invariant tripwire check (the rules as code). |
 
 ## Proactive layer: the watcher and notifiers

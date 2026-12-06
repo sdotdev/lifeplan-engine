@@ -371,6 +371,9 @@ class Profile:
         if sleep is not None:
             p._over["sleep_raw"] = sleep
         p.extra_busy = list(self.extra_busy) + list(busy)
+        for k in ("learned_windows", "learned_focus", "learned_goal_window", "learned_light_days"):
+            if hasattr(self, k):
+                setattr(p, k, getattr(self, k))
         return p
 
     def _get(self, key):
@@ -462,6 +465,9 @@ class Profile:
 
     def energy_windows(self, level):
         """[(start, end)] where energy is `high` or `low`: from energy_high / energy_low, else derived from energy_peak."""
+        learned = getattr(self, "learned_windows", {}).get(level)
+        if learned:                  # a window the person approved from the learning layer (learning/choices.md) wins
+            return list(learned)
         v = self.fm.get(f"energy_{level}")
         if v and not is_todo(v):
             try:
@@ -539,6 +545,9 @@ class Vault:
         self.commitments = self._load_commitments()
         self.inbox = self._load_inbox()
         self.goals, self.goal_errors = self._load_goals()
+        from . import learning  # local import: learning imports model
+        self.learned = learning.load_effects(self)
+        learning.apply_to_profile(self.profile, self.learned)
 
     def p(self, *parts):
         return os.path.join(self.root, *parts)
@@ -602,6 +611,9 @@ class Vault:
 
     # --- stats ------------------------------------------------------------
     def multiplier(self, category):
+        pad = self.learned.pad(category)          # a padding the person approved (learning layer) wins over the raw average
+        if pad is not None:
+            return pad
         m = self.stats_fm.get("estimate_multiplier")
         if isinstance(m, dict) and category in m:
             try:

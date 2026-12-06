@@ -4,8 +4,8 @@
 
 | suite | result |
 |---|---|
-| unit tests | 287/287 passed |
-| scenarios | 25/25 passed (239 assertions) |
+| unit tests | 342/342 passed |
+| scenarios | 29/29 passed (267 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
 
@@ -45,7 +45,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 18
+- `builtins`: 20
 
 ## Scenarios
 
@@ -272,4 +272,36 @@ An evening seminar on campus ends 21:30 and the drive home is 25 min with bedtim
 - _step 2 [20:00] "I need to do 60 minutes of paperwork at home tonight" -> new item 'Paperwork': added item. Applied automatically._
 
 13/13 assertions
+
+### PASS 26-learned-overrun-padding
+
+The person approved a x1.4 padding for study after a pattern of overruns; a new 60 min study item is planned as 85 min. Anchors stay where they are.
+
+- _step 1 [13:00] "I need to revise chemistry for an hour" -> new item 'Revise chemistry': added item. Applied automatically._
+
+8/8 assertions
+
+### PASS 27-learned-best-time-placement
+
+The profile guesses mornings are best, but the person approved the learned window 13:00-17:00 for study. A new study item goes there, not into the first free minute.
+
+- _step 1 [08:00] "add an hour of reading" -> new item 'Read paper': added item. Applied automatically._
+
+8/8 assertions
+
+### PASS 28-learning-off-ignores-approved-padding
+
+learning: off is a real off switch: an old approved padding line is ignored and the item keeps its 60 minutes.
+
+- _step 1 [13:00] "I need to revise chemistry for an hour" -> new item 'Revise chemistry': added item. Applied automatically._
+
+6/6 assertions
+
+### PASS 29-coach-asks-about-slipping-task
+
+A task slipped to another day four days running and was never done. With coaching on, the one daily question is about its first small step instead of a generic one.
+
+- question: 'Write report' keeps slipping. What is the smallest first step, or should it come off the list?
+
+6/6 assertions
 

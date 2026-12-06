@@ -212,6 +212,10 @@ def progress(vault, goal, monday):
 # ------------------------------------------------------------------ planning
 def _windows(profile, goal, day_prof):
     base = goal.window or [(day_prof.wake + day_prof.morning_buffer, day_prof.sleep)]
+    lw = getattr(profile, "learned_goal_window", None)
+    if lw and not goal.energy:         # an approved learning insight: try the time of day goals really get done first
+        pref = [(max(a, lw[0]), min(b, lw[1])) for a, b in base if min(b, lw[1]) > max(a, lw[0])]
+        return pref + base
     if goal.energy in ("high", "low"):
         wins = day_prof.energy_windows(goal.energy)
         pref = [(max(a, c), min(b, d)) for a, b in base for c, d in wins if min(b, d) > max(a, c)]
@@ -245,7 +249,8 @@ def plan_week(vault, monday, now=0, today=None):
             cands = [d for d in allowed if d not in exhausted and per_day[d] + lowest <= g.per_day]
             if not cands:
                 break
-            d = min(cands, key=lambda x: (per_day[x], x))
+            light = getattr(vault.profile, "learned_light_days", ())
+            d = min(cands, key=lambda x: (WEEKDAYS[x.weekday()] in light, per_day[x], x))   # approved: avoid a chronically overbooked weekday
             day = work.day(d)
             prof_d = vault.profile_for(d, day)
             ws = WellbeingSettings(prof_d)

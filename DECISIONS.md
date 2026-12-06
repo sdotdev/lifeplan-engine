@@ -232,3 +232,50 @@ See `tests/REPORT.md`. Short version: all rules are verified through the code re
 3. Is priority 1-5 (default 3) the right granularity for droppables and the inbox?
 4. Should unanswered check-ins carry over to the next day, or expire?
 5. Which messaging agent will you wire the notifier to? That decides whether the nudge output format needs changing.
+
+
+## 2026-12-06 - The learning and coaching layer (schema 8)
+**Ask.** "Collect things about me, not in a weird way: habits, when I work best, if/when/why I keep overrunning, and much more. A self-improving
+system, not a gap-filler. It should improve my life too: tell me when I'm procrastinating (keep moving a task back), on a wider scale than that one example."
+
+**What was built.** (1) `learning.py`: a consented, minimal, readable *ledger* derived from the daily notes; ~20 *insights* with evidence and confidence;
+approved insights stored as lines in `learning/choices.md` and fed to the planner only as inputs (padding, energy windows, goal windows, a light weekday);
+a self-check of approved paddings; overrun forecast. (2) `coach.py`: eight pattern detectors for things that work against the person (slipping task,
+important things slipping, goal drift, idle goal, milestone risk, skipped rest, overplanning, due-soon-on-no-day) plus wins, delivered through a
+rate-limited ladder. (3) `learning.md` as the single consent surface. (4) Migration 8, an `update --improve` detector that *offers* both, scenarios 26-29,
+and ~60 tests. Hard invariants, guardrails.lock and the planner's solve logic are untouched (a test asserts the new modules never reference them).
+
+**Research (what shaped it).**
+- *Planning fallacy and the outside view* (Kahneman and Tversky; Flyvbjerg's reference-class forecasting; PMI, Hubstaff and others on estimate error): people
+  underestimate their own tasks, and the best correction is the distribution of how similar past tasks went, not more introspection. So estimates come from
+  the person's own history per category, use the 70th percentile (a median under-covers half the time), are clamped to 1.1-2.0, and are re-checked after approval.
+- *Chronotype / time-of-day performance* (Wharton, APA, PMC review of time-of-day and chronotype effects): peaks differ per person and the generic "mornings are
+  best" is often wrong for them. So best time is learned from outcomes (finished share, on-time share, their own `felt`), compared with a margin, and replaces the
+  profile's guess only when accepted. Where data matches the profile it says so and changes nothing.
+- *Personal-informatics and quantified-self research* (e.g. PoPETs privacy-by-design papers, JMIR mHealth, Li et al.'s stage-based model of personal informatics):
+  people abandon trackers that feel invasive or demand effort, and want to see and control their data. So: off by default, per-signal switches, plain-text files,
+  categories instead of titles, derived-not-duplicated data, retention, `forget`, nothing collected that needs extra effort (reasons and ratings are optional, never asked for alone).
+- *Nudge fatigue and habituation* (notification/alert-fatigue literature, "when a nudge becomes a noodge"): frequent prompts get ignored or resented. So hard weekly caps, a
+  7-day gap, a three-step ladder then silence, snooze/dismiss, and wins to balance the critique. Tone: observation + options, about the plan not the person.
+- *Goodhart's law and metric gaming* (productivity-theatre writing): any score people see becomes the target. So no scores, grades or streaks anywhere; patterns are
+  described with evidence; completion is never shown as a number to beat on the Today page; nothing is rewarded.
+- *Statistical honesty*: small-sample and selection bias are the main ways such systems mislead. Minimum samples (5), a recency window (84 days), medians and percentiles
+  not means, a confidence label, a "data quality" insight when few finished blocks carry an `actual` (people log actuals mostly when things went wrong), and coaching thresholds that need
+  repetition on different days (3 slips, 2 weeks, 4 of 7 days) so one bad day triggers nothing.
+
+**Anti-patterns avoided, concretely.** Silent behaviour change (everything is a proposal; accepted lines are visible and revocable). Surveillance creep (no sensors; only notes the person already keeps;
+a test that the leak-check refuses ledger files in the engine). Dark-pattern streaks. Shaming language. Over-fitting to a handful of days. Confusing "not logged" with "not done" (stated as a caveat in the overplanning nudge and the quality insight).
+Treating the engine's guess as truth (approved windows replace defaults; unapproved data never does). Hiding the data from the person (ledger and insights are first-class notes in the vault).
+
+**Decisions.**
+- *Ledger derived from notes, not an independent log.* Notes stay the source of truth; the ledger can be rebuilt, pruned or deleted. It is git-ignored by the migration (it duplicates notes already versioned and is personal).
+- *Default off, one yes each for learning and coaching.* The engine is public and used by others; a person who asked for it (this vault's owner) turns it on in their own vault. `ask` behaves as off.
+- *Accepted effects live in `learning/choices.md`, not in profile.md.* The profile is the person's prose; an overlay is reversible by deleting a line and cannot silently rewrite it. An accepted padding or window overrides both the default and the raw `stats.md` multiplier for that category, because the person explicitly chose it.
+- *Only planner inputs change.* Padding applies at estimate time to new, non-`exact` items; windows only break ties among otherwise equal placements (as `energy=` always did). So the five hard invariants hold by construction and the fuzz test needs no exemption.
+- *Advice that touches profile.md (wake, sleep, heavy_day_minutes) stays advice.* Sleep is protected; the engine will not shorten or shift it on inference.
+- *Coaching never writes.* It names the pattern and options; acting on an option goes through the existing rules, so dropping or deferring still needs the person's yes.
+- *The check-in stays one question.* The coach question sits after the overrun question and before the generic ones.
+- *`weekly_review` evaluates "as of the end of the week reviewed"*, so reviewing an old week describes that period, not today.
+Rejected: ML/regression models (opaque, need far more data, cannot explain themselves in a sentence); a numeric "productivity score" (Goodhart); learning from titles by default (privacy; categories are enough); auto-enabling after N days (consent); pushing nudges via the watcher (interruptions; the weekly review, Today.md and the one check-in are enough surfaces);
+mood/biometric inference (out of scope and creepy); storing nudges' text (only a counter per nudge key is kept).
+Honest limits: heuristics on small personal samples; categories are only as good as the person's labels; `felt`, `why`, `woke`, `slept` exist only if logged; weekday and time-of-day effects can be confounded (a skipped Friday gym may be a standing plan, not avoidance), which is why every insight shows its evidence and is a question, not a verdict.

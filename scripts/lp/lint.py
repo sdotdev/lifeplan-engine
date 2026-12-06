@@ -179,4 +179,6 @@ def lint_config(fm):
 
 def lint_vault(path):
     v = Vault(path)
-    return lint_profile(v.profile.fm) + lint_inbox(v) + lint_config(v.config)
+    from . import learning
+    return (lint_profile(v.profile.fm) + lint_inbox(v) + lint_config(v.config) +
+            [LintIssue(l, c, m) for l, c, m in learning.lint_learning(v)])

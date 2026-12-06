@@ -33,3 +33,5 @@ during `update`; `--improve` always runs them all.
 - Never edit `engine/` from the vault; a failed fetch means work offline with `--no-fetch`.
 - If the vault's wrapper predates `update`: update the submodule, then run
   `python3 engine/scripts/lifeplan.py upgrade .`; that refreshes the wrapper too.
+
+When the report says learning and coaching are available but OFF, relay it in one line and offer them (see `learning.md`); do not enable them without a yes. `update --improve` may list a `learning` proposal once there are two weeks of logged days: present it, apply only on approval.

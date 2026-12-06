@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -195,6 +195,26 @@ def _m7(c):
     return att
 
 
+def _m8(c):
+    """The learning and coaching layer: adds learning.md (OFF until the person says yes) and keeps generated data out of git."""
+    att = []
+    if not c.exists("learning.md"):
+        with open(os.path.join(ROOT, "templates", "learning.md"), encoding="utf-8") as f:
+            c.write("learning.md", f.read())
+        c.note("created learning.md: the one place that controls learning and coaching (both are OFF until you say yes)")
+    if c.exists(".gitignore"):
+        gi = c.read(".gitignore")
+        add = [l for l in ("learning/ledger/", ".lifeplan/learning-state.json") if l not in gi.split("\n")]
+        if add:
+            nl = "\r\n" if "\r\n" in gi else "\n"
+            c.write(".gitignore", gi.rstrip("\r\n") + nl + "# lifeplan: the learning ledger is derived from your notes and personal; keep it out of git" + nl + nl.join(add) + nl)
+            c.note("updated .gitignore (the learning ledger and its state stay local)")
+    att.append("Learning and coaching are available but OFF. Read learning.md (what is collected and why), then say yes with "
+               "`scripts/lifeplan learn on` and/or `scripts/lifeplan coach on`. Nothing is recorded before that, and nothing ever changes your plan "
+               "without you approving a specific proposal.")
+    return att
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
@@ -202,6 +222,7 @@ MIGRATIONS = {
     5: ("Update command and versioning", _m5),
     6: ("Nested blocks and improvement proposals", _m6),
     7: ("A calmer calendar and a Today overview", _m7),
+    8: ("Learning and coaching", _m8),
 }
 
 

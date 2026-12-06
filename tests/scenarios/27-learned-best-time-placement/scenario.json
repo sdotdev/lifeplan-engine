@@ -1,0 +1,15 @@
+{
+  "name": "27-learned-best-time-placement",
+  "description": "The profile guesses mornings are best, but the person approved the learned window 13:00-17:00 for study. A new study item goes there, not into the first free minute.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "08:00",
+      "message": "add an hour of reading",
+      "event": {"type": "add", "title": "Read paper", "duration": 60, "category": "study"},
+      "expect": {"kind": "plan", "auto_apply": true, "added": {"Read paper": "13:00-14:00"}}
+    }
+  ],
+  "final": {"blocks": {"Lecture": "09:00-10:30", "Gym": "16:00-17:00"}}
+}

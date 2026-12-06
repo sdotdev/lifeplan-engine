@@ -16,7 +16,8 @@ use them without Claude-specific packaging. Read them in this order, then act:
 6. `rules/goals.md` - goals, weekly planning, defended goal time, progress and the long-term view
 7. `rules/updating.md` - "update my life planner": the upgrade command and how to relay its report
 7. `rules/wellbeing.md` - rest and recovery: breaks, downtime, evening stop, heavy days, how to propose fixes without forcing them
-8. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
+8. `rules/learning.md` - the opt-in learning layer (what is recorded, insights you propose, approved changes) and coaching (gentle nudges about slipping tasks and other patterns); consent first
+9. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.
@@ -43,6 +44,11 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | bring the vault up to date with this engine ("update my life planner") | `scripts/lifeplan update` (`--check` to preview, `--rollback` to undo); read `rules/updating.md` |
 | list/approve things done by hand that can now be a rule or a container | `scripts/lifeplan update --improve` then `--apply IDS` / `--dismiss IDS` (only after the user approves) |
 | a calm overview of the day (now/next, what matters, free time) | `scripts/lifeplan today` (also written to `Today.md`; show it when the user asks "what's my day" instead of dumping the calendar) |
+| learning: what is recorded / explain / rebuild the ledger and list patterns | `scripts/lifeplan learn` (`explain`, `status`, `show`, `on`/`off`, `signal NAME on|off`, `forget ... --yes`); read `rules/learning.md` first |
+| approve or decline a learned pattern (only after the user says yes/no) | `scripts/lifeplan learn accept IDS` / `dismiss IDS` / `revoke IDS` |
+| log how something went (their own words) | `scripts/lifeplan learn log --block T --why interrupted --felt 2` or `--energy 4 --woke 07:40 --slept 23:30` |
+| will today's blocks run into what follows? (from history; warns only) | `scripts/lifeplan learn forecast` |
+| gentle observations: a task keeps slipping, a goal falls short, rest skipped | `scripts/lifeplan coach` (`all`, `on`/`off`, `snooze ID [days]`, `dismiss ID`, `pattern NAME on|off`) |
 | undo the last change to a day | `scripts/lifeplan.py undo VAULT --date D` |
 | reserve goal time for a week (proposal) | `scripts/lifeplan.py week VAULT [--monday D] [--apply]` |
 | goal progress, capacity, milestone risk | `scripts/lifeplan.py goals VAULT` |

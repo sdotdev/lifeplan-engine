@@ -4,7 +4,7 @@ import datetime as dt
 from .model import Vault
 
 
-def pick(vault, date):
+def pick(vault, date, mark=False):
     """Return a question string, or None. Never more than one per day."""
     v = vault if isinstance(vault, Vault) else Vault(vault)
     if v.has_day(date):
@@ -23,7 +23,15 @@ def pick(vault, date):
             if over >= 15 and (worst is None or over > worst[0]):
                 worst = (over, b)
     if worst:
-        return f"'{worst[1].title}' took {worst[0]} min longer than planned yesterday. Is that the new normal?"
+        q = f"'{worst[1].title}' took {worst[0]} min longer than planned yesterday. Is that the new normal?"
+        from . import learning
+        if learning.Settings(v).on("reasons"):
+            q += " (If you like: what got in the way? interrupted / underestimated / started late / tired / other)"
+        return q
+    from . import coach
+    cq = coach.checkin_question(v, date, mark=mark)
+    if cq:
+        return cq
     # 2) planned blocks never marked done
     open_blocks = [b for b in prev.blocks if b.status == "planned" and b.tier != "ANCHOR"]
     if open_blocks:
@@ -37,7 +45,7 @@ def pick(vault, date):
 
 def write_question(vault_path, date):
     v = Vault(vault_path)
-    q = pick(v, date)
+    q = pick(v, date, mark=True)
     if not q:
         return None
     day = v.load_day(date)
