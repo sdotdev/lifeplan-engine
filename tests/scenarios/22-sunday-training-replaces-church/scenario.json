@@ -1,0 +1,68 @@
+{
+  "name": "22-sunday-training-replaces-church",
+  "kind": "commitments",
+  "description": "1st and 3rd Sundays are training (08:15-09:45, 10 min each way); every other Sunday is church (09:00-10:00, 5 min walk). Church says unless=Sunday training, so the two never collide, and the lint is clean for the next 120 days. Other weekdays stay empty.",
+  "horizon": 120,
+  "steps": [
+    {
+      "date": "2026-03-01",
+      "expect": {
+        "blocks": {
+          "Sunday training": "08:15-09:45"
+        },
+        "travel_buffer": {
+          "Sunday training": 10
+        }
+      }
+    },
+    {
+      "date": "2026-03-08",
+      "expect": {
+        "blocks": {
+          "Church": "09:00-10:00"
+        },
+        "travel_buffer": {
+          "Church": 5
+        }
+      }
+    },
+    {
+      "date": "2026-03-15",
+      "expect": {
+        "blocks": {
+          "Sunday training": "08:15-09:45"
+        }
+      }
+    },
+    {
+      "date": "2026-03-22",
+      "expect": {
+        "blocks": {
+          "Church": "09:00-10:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-29",
+      "expect": {
+        "blocks": {
+          "Church": "09:00-10:00"
+        }
+      }
+    },
+    {
+      "date": "2026-04-05",
+      "expect": {
+        "blocks": {
+          "Sunday training": "08:15-09:45"
+        }
+      }
+    },
+    {
+      "date": "2026-03-04",
+      "expect": {
+        "blocks": {}
+      }
+    }
+  ]
+}

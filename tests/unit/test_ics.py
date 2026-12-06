@@ -46,6 +46,18 @@ class IcsTests(unittest.TestCase):
         v = fake_vault(note("- 09:00-10:00 | A | tier=FLEXIBLE | travel_buffer=0 | status=planned"))
         self.assertEqual(len(ics.parse_ics(ics.export_vault(v))), 1)
 
+    def test_all_day_and_overnight(self):
+        import datetime as dt
+        from lp.model import Day, Block
+        d = Day(dt.date(2026, 3, 11))
+        d.set_all_day([("Conference", {"mode": "away"}), ("Public holiday", {"mode": "info"})])
+        d.blocks = [Block(22 * 60, 25 * 60, "Night shift", "ANCHOR", 0, "planned")]
+        ev = {e["SUMMARY"]: e for e in ics.parse_ics(ics.build_ics([d]))}
+        self.assertEqual((ev["Conference"]["DTSTART"], ev["Conference"]["DTEND"]), ("20260311", "20260312"))
+        self.assertEqual(ev["Conference"]["TRANSP"], "OPAQUE")
+        self.assertEqual(ev["Public holiday"]["TRANSP"], "TRANSPARENT")
+        self.assertEqual(ev["Night shift"]["DTEND"], "20260312T010000")
+
 
 if __name__ == "__main__":
     unittest.main()

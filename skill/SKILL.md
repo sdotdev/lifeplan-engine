@@ -13,6 +13,9 @@ use them without Claude-specific packaging. Read them in this order, then act:
 3. `rules/checkins.md` - the one-question-a-day check-in and the planned-vs-actual log
 4. `rules/onboarding.md` - interview flow when `profile.md` / `commitments.md` are empty or TODO
 5. `rules/routines.md` - morning plan, midday check, evening shutdown, and the proactive watcher
+6. `rules/goals.md` - goals, weekly planning, defended goal time, progress and the long-term view
+7. `rules/wellbeing.md` - rest and recovery: breaks, downtime, evening stop, heavy days, how to propose fixes without forcing them
+8. `../AGENTS.md` - only when asked to change the engine itself: the procedure and the hard invariants you must never weaken
 
 ## How to behave
 - The user talks in plain language. Decide for them; never make a big decision that could wreck their day.
@@ -27,11 +30,19 @@ use them without Claude-specific packaging. Read them in this order, then act:
 | need | command |
 |---|---|
 | check a note | `scripts/validate.py VAULT [--date D]` |
+| check commitments.md (400 days ahead) | `scripts/validate.py VAULT --commitments` |
+| build days from commitments | `scripts/lifeplan.py generate VAULT --date D --days N [--write]` |
 | reference re-plan (rules as code) | `scripts/lifeplan.py replan VAULT --now HH:MM --event JSON [--apply]` |
 | phone calendar | `scripts/ics_export.py VAULT -o lifeplan.ics` |
 | estimate error | `scripts/stats.py VAULT --write` |
 | due nudges | `scripts/nudges.py VAULT [--dedupe]` |
 | fire nudges on time | `scripts/watch.py VAULT [--once]` |
+| recovery check / propose breathers | `scripts/lifeplan.py wellbeing VAULT [--date D] [--week] [--apply]` |
+| plain-text agenda | `scripts/lifeplan.py agenda VAULT [--date D] [--days N]` |
+| undo the last change to a day | `scripts/lifeplan.py undo VAULT --date D` |
+| reserve goal time for a week (proposal) | `scripts/lifeplan.py week VAULT [--monday D] [--apply]` |
+| goal progress, capacity, milestone risk | `scripts/lifeplan.py goals VAULT` |
+| calendar file for Obsidian's Full Calendar | `scripts/lifeplan.py calendar VAULT` |
 | pick a check-in question | `scripts/lifeplan.py checkin VAULT --write` |
 
 The `replan` helper is the deterministic reference implementation of `rules/replanning.md`.

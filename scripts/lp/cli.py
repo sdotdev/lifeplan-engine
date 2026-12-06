@@ -11,7 +11,7 @@ from . import ics as ics_mod
 from . import leakcheck, nudges as nudges_mod, planner, stats as stats_mod, watch as watch_mod
 from .model import Day, Vault
 from .util import fmt_time, parse_time
-from .validate import has_errors, validate_vault
+from .validate import has_errors, validate_commitments, validate_vault
 
 
 def _today():
@@ -29,6 +29,9 @@ def cmd_validate(argv):
     ap.add_argument("--date", action="append", help="only this YYYY-MM-DD (repeatable)")
     ap.add_argument("--previous", help="previous version of the note (for the anchors-unmoved check)")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")
+    ap.add_argument("--commitments", action="store_true", help="also lint commitments.md over the next --horizon days")
+    ap.add_argument("--from", dest="start", help="first day for the commitments lint (default: today)")
+    ap.add_argument("--horizon", type=int, default=400)
     a = ap.parse_args(argv)
     res = validate_vault(a.vault, a.date, a.previous)
     bad = 0
@@ -41,6 +44,25 @@ def cmd_validate(argv):
     if not res:
         print("no daily notes found")
     print(f"{len(res)} note(s) checked, {bad} with errors")
+    from .lint import lint_vault
+    li = lint_vault(a.vault)
+    lerrs = [i for i in li if i.level == "error" or (a.strict and i.level == "warn")]
+    from .goals import lint_goals
+    from .lint import LintIssue
+    li += [LintIssue(l, c, m) for l, c, m in lint_goals(Vault(a.vault))]
+    lerrs = [i for i in li if i.level == "error" or (a.strict and i.level == "warn")]
+    print(f"{'FAIL' if lerrs else 'ok  '} profile / inbox / config / goals")
+    for i in li:
+        print("   ", i)
+    bad += bool(lerrs)
+    if a.commitments:
+        start = dt.date.fromisoformat(a.start) if a.start else _today()
+        iss = validate_commitments(a.vault, start, a.horizon)
+        errs = [i for i in iss if i.level == "error" or (a.strict and i.level == "warn")]
+        print(f"{'FAIL' if errs else 'ok  '} commitments.md ({a.horizon} days from {start})")
+        for i in iss:
+            print("   ", i)
+        bad += bool(errs)
     return 1 if bad else 0
 
 
@@ -119,6 +141,26 @@ def cmd_watch(argv):
         return 0
 
 
+def cmd_generate(argv):
+    ap = argparse.ArgumentParser(prog="generate", description="Show or write day notes built from commitments.md.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None, help="first day (default: today)")
+    ap.add_argument("--days", type=int, default=1)
+    ap.add_argument("--write", action="store_true", help="write notes that do not exist yet (never overwrites)")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    d0 = dt.date.fromisoformat(a.date) if a.date else _today()
+    for n in range(a.days):
+        d = d0 + dt.timedelta(days=n)
+        exists = v.has_day(d)
+        day = v.load_day(d)
+        names = ", ".join(f"{fmt_time(b.start)}-{fmt_time(b.end)} {b.title}" for b in sorted(day.blocks, key=lambda b: b.start)) or "(nothing)"
+        print(f"{d} {dt.date.strftime(d, '%a')}{' [exists]' if exists else ''}: {names}")
+        if a.write and not exists:
+            day.save(v.day_path(d))
+    return 0
+
+
 def cmd_leak(argv):
     ap = argparse.ArgumentParser(prog="leak-check")
     ap.add_argument("root", nargs="?", default=".")
@@ -174,12 +216,184 @@ def cmd_replan(argv):
             print("choose --option N to apply")
             return 2
         planner.apply_result(v, res, a.option)
+        _refresh_calendar(v)
         print("applied")
     return 0
 
 
-COMMANDS = {"validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
-            "leak-check": cmd_leak, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
+def cmd_schedule(argv):
+    ap = argparse.ArgumentParser(prog="schedule", description="Schedule the open inbox against deadlines (splits big items).")
+    ap.add_argument("vault")
+    ap.add_argument("--from", dest="start", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--horizon", type=int, default=planner.HORIZON_DAYS)
+    ap.add_argument("--apply", action="store_true")
+    a = ap.parse_args(argv)
+    start = dt.date.fromisoformat(a.start) if a.start else _today()
+    now = parse_time(a.now) if a.now else (_now() if start == _today() else 0)
+    v = Vault(a.vault)
+    res = planner.schedule_inbox(v, start, now, a.horizon)
+    print(res.summary)
+    for c in res.changes:
+        print("  *", c)
+    if a.apply and res.kind == "plan":
+        planner.apply_result(v, res)
+        _refresh_calendar(v)
+        print("applied")
+    return 0
+
+
+def _refresh_calendar(v):
+    """Keep the calendar file for Obsidian's Full Calendar plugin current (config.md: calendar_ics)."""
+    rel = v.config.get("calendar_ics")
+    if rel and isinstance(rel, str) and not rel.startswith("TODO"):
+        out = v.p(rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        from .ics import export_vault
+        export_vault(v.root, out)
+        return out
+
+
+def cmd_calendar(argv):
+    ap = argparse.ArgumentParser(prog="calendar", description="Write the .ics that Obsidian's Full Calendar reads.")
+    ap.add_argument("vault")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    out = _refresh_calendar(v)
+    if not out:
+        from .ics import export_vault
+        out = v.p("calendar", "lifeplan.ics")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        export_vault(v.root, out)
+    print("wrote", os.path.relpath(out, v.root))
+    return 0
+
+
+def cmd_week(argv):
+    from . import goals as G
+    ap = argparse.ArgumentParser(prog="week", description="Reserve goal time for a week around your commitments.")
+    ap.add_argument("vault")
+    ap.add_argument("--monday", default=None, help="Monday of the week (default: this week)")
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--today", default=None, help="pretend today is this date (testing)")
+    ap.add_argument("--apply", action="store_true")
+    a = ap.parse_args(argv)
+    today = dt.date.fromisoformat(a.today) if a.today else _today()
+    monday = dt.date.fromisoformat(a.monday) if a.monday else G.monday_of(today)
+    now = parse_time(a.now) if a.now else (_now() if monday <= today <= monday + dt.timedelta(days=6) else 0)
+    v = Vault(a.vault)
+    res = G.plan_week(v, monday, now, today=max(monday, today))
+    print(res.summary)
+    for c in res.changes:
+        print("  *", c)
+    if a.apply and res.kind == "plan":
+        planner.apply_result(v, res)
+        _refresh_calendar(v)
+        print("applied")
+    return 0
+
+
+def cmd_goals(argv):
+    from . import goals as G
+    ap = argparse.ArgumentParser(prog="goals", description="Goal progress, upcoming capacity and milestone risk.")
+    ap.add_argument("vault")
+    ap.add_argument("--today", default=None)
+    ap.add_argument("--weeks", type=int, default=4)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    print(G.report(v, dt.date.fromisoformat(a.today) if a.today else _today(), a.weeks))
+    return 0
+
+
+def cmd_wellbeing(argv):
+    from . import goals as G
+    from . import wellbeing as W
+    ap = argparse.ArgumentParser(prog="wellbeing", description="Check (and optionally propose fixes for) rest and recovery.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--now", default=None)
+    ap.add_argument("--week", action="store_true", help="also check the whole week")
+    ap.add_argument("--apply", action="store_true", help="add the proposed breathers/downtime to the day")
+    a = ap.parse_args(argv)
+    date = dt.date.fromisoformat(a.date) if a.date else _today()
+    now = parse_time(a.now) if a.now else (_now() if date == _today() else 0)
+    v = Vault(a.vault)
+    day = v.load_day(date)
+    issues = W.check_day(day, v.profile_for(date, day))
+    print(f"{date}: " + ("recovery looks fine" if not issues else f"{len(issues)} warning(s)"))
+    for i in issues:
+        print("   ", i)
+    if a.week:
+        for i in W.check_week(v, G.monday_of(date)):
+            print("    week:", i)
+    if a.apply:
+        res = W.propose_day(v, date, now)
+        print(res.summary)
+        if res.kind == "plan":
+            planner.apply_result(v, res)
+            _refresh_calendar(v)
+            print("applied")
+    return 0
+
+
+def cmd_undo(argv):
+    ap = argparse.ArgumentParser(prog="undo", description="Restore the previous version of a day (the current one is kept in history).")
+    ap.add_argument("vault")
+    ap.add_argument("--date", required=True)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    date = dt.date.fromisoformat(a.date)
+    hist = v.latest_history(date)
+    if not hist or not v.has_day(date):
+        print(f"nothing to undo for {date}")
+        return 1
+    cur = Day.load(v.day_path(date))
+    v.snapshot(cur)                       # so the undo itself can be undone
+    with open(hist, encoding="utf-8") as f:
+        text = f.read()
+    with open(v.day_path(date), "w", encoding="utf-8") as f:
+        f.write(text)
+    _refresh_calendar(v)
+    print(f"restored {date} from {os.path.relpath(hist, v.root)}")
+    return 0
+
+
+def cmd_agenda(argv):
+    ap = argparse.ArgumentParser(prog="agenda", description="Plain-text view of a day (or several).")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--days", type=int, default=1)
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    start = dt.date.fromisoformat(a.date) if a.date else _today()
+    for n in range(a.days):
+        d = start + dt.timedelta(days=n)
+        day = v.load_day(d)
+        print(f"{d.isoformat()} {d.strftime('%a')}")
+        for t, kv in day.all_day():
+            print(f"  all day  {t}" + (f" ({kv['mode']})" if kv.get("mode") else ""))
+        for b in sorted(day.blocks, key=lambda b: b.start):
+            mark = {"done": "[x]", "skipped": "[-]", "moved": "[>]"}.get(b.status, "[ ]")
+            extra = []
+            if b.travel_buffer:
+                extra.append(f"travel {b.travel_buffer}m before")
+            if b.location:
+                extra.append(b.location)
+            if b.extra.get("goal"):
+                extra.append("goal")
+            print(f"  {fmt_time(b.start)}-{fmt_time(b.end)} {mark} {b.title}" + (f"  ({', '.join(extra)})" if extra else ""))
+        if not day.blocks and not day.all_day():
+            print("  (nothing planned)")
+    return 0
+
+
+def cmd_guardrails(argv):
+    from . import guardrails
+    return guardrails.main(argv)
+
+
+COMMANDS = {"wellbeing": cmd_wellbeing, "undo": cmd_undo, "agenda": cmd_agenda, "week": cmd_week, "goals": cmd_goals, "calendar": cmd_calendar, "guardrails": cmd_guardrails, "schedule": cmd_schedule, "validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
+            "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 
 def main(argv=None):

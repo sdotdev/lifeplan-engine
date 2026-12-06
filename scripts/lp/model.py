@@ -4,16 +4,18 @@ import datetime as dt
 import os
 import re
 
-from .util import (DAY, fmt_time, is_todo, parse_time, parse_yaml,
-                   split_frontmatter)
+from .recurrence import (Commitment, WEEKDAYS, applies_on, find_cycles,
+                         parse_commitments, parse_days)
+from .util import (DAY, fmt_time, is_todo, parse_duration, parse_time, parse_time_ranges,
+                   parse_yaml, split_frontmatter)
 
 TIERS = ("ANCHOR", "FLEXIBLE", "DROPPABLE")
 STATUSES = ("planned", "done", "skipped", "moved")
 ACTIVE = ("planned", "done")  # statuses that occupy time
 FIELD_ORDER = ("tier", "travel_buffer", "status", "location", "category",
                "with", "actual", "note")
+BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part"}
 BLOCK_RE = re.compile(r"^- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
-WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 class Block:
@@ -27,6 +29,27 @@ class Block:
     location = property(lambda s: s.extra.get("location", ""))
     category = property(lambda s: s.extra.get("category", ""))
     with_ = property(lambda s: s.extra.get("with", ""))
+
+    @property
+    def priority(self):
+        try:
+            return int(self.extra.get("priority", 3))
+        except (TypeError, ValueError):
+            return 3
+
+    @property
+    def return_buffer(self):
+        try:
+            return int(self.extra.get("return_buffer", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @property
+    def buffer_after(self):
+        try:
+            return int(self.extra.get("buffer_after", 0))
+        except (TypeError, ValueError):
+            return 0
 
     @property
     def actual(self):
@@ -194,6 +217,23 @@ class Day:
                 out.append(ln)
         return out
 
+    def all_day(self):
+        """[(title, {key: value})] from the '## All day' section (multi-day events, travel days, holidays)."""
+        out = []
+        for ln in self.section("All day"):
+            m = re.match(r"^- (.*)$", ln.strip())
+            if m:
+                segs = [x.strip() for x in m.group(1).split(" | ")]
+                out.append((segs[0], dict(x.split("=", 1) for x in segs[1:] if "=" in x)))
+        return out
+
+    def set_all_day(self, entries):
+        if not entries:
+            return
+        while self.lines and not self.lines[-1].strip():
+            self.lines.pop()
+        self.lines += ["", "## All day", ""] + ["- " + " | ".join([t] + [f"{k}={v}" for k, v in kv.items()]) for t, kv in entries]
+
     def checkin(self):
         """Return (question, answer) from the '## Check-in' section."""
         q = a = None
@@ -234,6 +274,20 @@ class Profile:
         self.fm = fm or {}
         self.todo = sorted(k for k, v in self.fm.items() if is_todo(v))
         self.warnings = []
+        self._over = {}        # per-day overrides: wake, sleep (minutes)
+        self.extra_busy = []   # (start, end, location) the day cannot use: blocked ranges, overnight carry-in
+
+    def derive(self, wake=None, sleep=None, busy=()):
+        """A copy for one specific day (partial days, late nights, blocked ranges, overnight carry-in)."""
+        p = Profile(self.fm)
+        p.warnings, p.todo = self.warnings, self.todo
+        p._over = dict(self._over)
+        if wake is not None:
+            p._over["wake"] = wake
+        if sleep is not None:
+            p._over["sleep_raw"] = sleep
+        p.extra_busy = list(self.extra_busy) + list(busy)
+        return p
 
     def _get(self, key):
         v = self.fm.get(key)
@@ -245,6 +299,8 @@ class Profile:
 
     @property
     def wake(self):
+        if "wake" in self._over:
+            return self._over["wake"]
         try:
             return parse_time(self._get("wake"))
         except ValueError:
@@ -252,13 +308,17 @@ class Profile:
 
     @property
     def sleep(self):
-        """Bedtime in minutes after midnight of the *waking* day (<= 1440)."""
-        try:
-            s = parse_time(self._get("sleep"))
-        except ValueError:
-            s = parse_time(self.DEFAULTS["sleep"])
-        if s <= self.wake:  # e.g. 00:30 -> treat as past midnight, cap at day end
-            s = DAY
+        """Bedtime in minutes after midnight of the waking day. A bedtime earlier than the wake time
+        means after midnight, so it is > 1440 (e.g. "01:00" -> 1500)."""
+        if "sleep_raw" in self._over:
+            s = self._over["sleep_raw"]
+        else:
+            try:
+                s = parse_time(self._get("sleep"))
+            except ValueError:
+                s = parse_time(self.DEFAULTS["sleep"])
+        if s <= self.wake:
+            s += DAY
         return s
 
     @property
@@ -278,36 +338,74 @@ class Profile:
     def home(self):
         return str(self._get("home_location"))
 
-    def travel(self, a, b):
+    def peak_ranges(self):
+        v = self.fm.get("peak_hours")
+        if not v or is_todo(v):
+            return []
+        try:
+            return parse_time_ranges(v)
+        except ValueError:
+            return []
+
+    def travel(self, a, b, at=None):
+        """Minutes to get from place a to place b. A matrix entry is `25` or `25/40` (off-peak/peak,
+        peak = profile `peak_hours`). `at` is the departure time; without it the slower value is used."""
         if not a or not b or a == b:
             return 0
         t = self.fm.get("travel_minutes")
+        val = None
         if isinstance(t, dict):
             for k in (f"{a}~{b}", f"{b}~{a}"):
-                if k in t and isinstance(t[k], int):
-                    return t[k]
-        d = self.fm.get("default_travel_minutes")
-        return d if isinstance(d, int) else self.DEFAULTS["default_travel_minutes"]
+                if k in t:
+                    val = t[k]
+                    break
+        if val is None:
+            d = self.fm.get("default_travel_minutes")
+            return d if isinstance(d, int) else self.DEFAULTS["default_travel_minutes"]
+        return self.pick_travel(val, at)
+
+    def pick_travel(self, val, at=None):
+        if isinstance(val, int):
+            return val
+        m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", str(val))
+        if not m:
+            return self.DEFAULTS["default_travel_minutes"]
+        off, peak = int(m.group(1)), int(m.group(2))
+        if at is None:
+            return max(off, peak)
+        at = at % DAY
+        return peak if any(s_ <= at < e_ for s_, e_ in self.peak_ranges()) else off
+
+    def energy_windows(self, level):
+        """[(start, end)] where energy is `high` or `low`: from energy_high / energy_low, else derived from energy_peak."""
+        v = self.fm.get(f"energy_{level}")
+        if v and not is_todo(v):
+            try:
+                return parse_time_ranges(v)
+            except ValueError:
+                return []
+        if level == "high":
+            peak = self.fm.get("energy_peak")
+            names = peak if isinstance(peak, list) else ([peak] if isinstance(peak, str) else [])
+            table = {"morning": (360, 720), "afternoon": (720, 1020), "evening": (1020, 1320)}
+            return [table[str(n).lower()] for n in names if str(n).lower() in table]
+        return []
 
 
-class Commitment:
-    def __init__(self, days, start, end, title, kv):
-        self.days, self.start, self.end, self.title, self.kv = days, start, end, title, kv
-
-    def applies(self, date):
-        return WEEKDAYS[date.weekday()] in self.days
-
-
-def parse_days(spec):
-    spec = spec.strip()
-    low = spec.lower()
-    if low == "daily":
-        return set(WEEKDAYS)
-    if low == "weekdays":
-        return set(WEEKDAYS[:5])
-    if low == "weekends":
-        return set(WEEKDAYS[5:])
-    return {d.strip()[:3].title() for d in spec.split(",") if d.strip()}
+def resolve_locations(profile, blocks):
+    """Effective location of each block (in order of eff_start). No location = home;
+    `location=any` = portable task, happens wherever you already are."""
+    out, last = {}, profile.home
+    for b in sorted((x for x in blocks if x.end > x.start), key=lambda x: (x.eff_start, x.eff_end)):
+        loc = b.location
+        if loc.lower() in ("any", "*"):
+            loc = last
+        elif not loc:
+            loc = profile.home
+        out[id(b)] = loc
+        if b.active:
+            last = loc
+    return out
 
 
 class InboxItem:
@@ -317,9 +415,23 @@ class InboxItem:
     @property
     def duration(self):
         try:
-            return int(self.kv.get("duration", 30))
+            return parse_duration(self.kv.get("duration", 30))[1]
         except ValueError:
             return 30
+
+    @property
+    def min_duration(self):
+        try:
+            return parse_duration(self.kv.get("duration", 30))[0]
+        except ValueError:
+            return 30
+
+    @property
+    def priority(self):
+        try:
+            return int(self.kv.get("priority", 3))
+        except ValueError:
+            return 3
 
     @property
     def category(self):
@@ -342,6 +454,7 @@ class Vault:
         self.stats_fm = self._fm("stats.md")
         self.commitments = self._load_commitments()
         self.inbox = self._load_inbox()
+        self.goals, self.goal_errors = self._load_goals()
 
     def p(self, *parts):
         return os.path.join(self.root, *parts)
@@ -355,21 +468,27 @@ class Vault:
 
     # --- commitments / inbox --------------------------------------------
     def _load_commitments(self):
-        path, out = self.p("commitments.md"), []
+        path = self.p("commitments.md")
+        self.offs, self.commitment_errors = [], []
         if not os.path.exists(path):
-            return out
+            return []
         with open(path, encoding="utf-8") as f:
-            for ln in f.read().split("\n"):
-                m = re.match(r"^- ([A-Za-z,\s]+?) (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$", ln.strip())
-                if not m:
-                    continue
-                segs = [s.strip() for s in m.group(4).split(" | ")]
-                if segs[0].upper().startswith("TODO"):
-                    continue  # unfilled template line
-                kv = dict(s.split("=", 1) for s in segs[1:] if "=" in s)
-                out.append(Commitment(parse_days(m.group(1)), parse_time(m.group(2)),
-                                      parse_time(m.group(3)), segs[0], kv))
+            out, self.offs, self.commitment_errors = parse_commitments(f.read())
+        for cyc in find_cycles(out):
+            self.commitment_errors.append((0, "unless= forms a loop: " + " -> ".join(cyc)))
+        # `travel=10` on a commitment means 10 minutes each way between home and its location
+        tm = self.profile.fm.get("travel_minutes")
+        if not isinstance(tm, dict):
+            tm = {}
+            self.profile.fm["travel_minutes"] = tm
+        for c in out:
+            loc, tv = c.kv.get("location", ""), c.kv.get("travel", "")
+            if loc and tv.isdigit() and loc != self.profile.home:
+                tm.setdefault(f"{self.profile.home}~{loc}", int(tv))
         return out
+
+    def commitments_on(self, date):
+        return [c for c in self.commitments if applies_on(c, date, self.commitments, self.offs)]
 
     def _load_inbox(self):
         path, out = self.p("inbox.md"), []
@@ -386,6 +505,14 @@ class Vault:
             out.append(InboxItem(segs[0], kv, m.group(1) == "x", ln))
         return out
 
+    def _load_goals(self):
+        from .goals import parse_goals  # local import: goals imports model
+        path = self.p("goals.md")
+        if not os.path.exists(path):
+            return [], []
+        with open(path, encoding="utf-8") as f:
+            return parse_goals(f.read())
+
     def open_inbox(self):
         return [i for i in self.inbox if not i.done]
 
@@ -398,6 +525,46 @@ class Vault:
             except (TypeError, ValueError):
                 return 1.0
         return 1.0
+
+    # --- per-day profile (partial days, late nights, blocked ranges, overnight carry-in) -------
+    def profile_for(self, date, day=None):
+        """The profile as it applies to one date. A daily note may override `wake`, `sleep` and list
+        `blocked: 13:00-17:00,19:00-20:00` (unavailable time). Blocks that run past midnight on the
+        previous day occupy the start of this one."""
+        if isinstance(date, Day):
+            day, date = date, date.date
+        if isinstance(date, str):
+            date = dt.date.fromisoformat(date)
+        if day is None:
+            day = self.load_day_if_exists(date)
+        fm = day.front if day is not None else {}
+        wake = sleep = None
+        busy = []
+        try:
+            if fm.get("wake") not in (None, ""):
+                wake = parse_time(fm["wake"])
+            if fm.get("sleep") not in (None, ""):
+                sleep = parse_time(fm["sleep"])
+            if fm.get("blocked") not in (None, ""):
+                busy += [(a, b, "") for a, b in parse_time_ranges(fm["blocked"])]
+        except ValueError:
+            pass  # reported by the validator
+        prev = date - dt.timedelta(days=1)
+        if self.has_day(prev):
+            for b in Day.load(self.day_path(prev)).blocks:
+                if b.active and b.eff_end > DAY:
+                    busy.append((0, b.eff_end - DAY, b.location))
+        else:   # no note yet: an overnight commitment from the day before still occupies the small hours
+            for c in self.commitments_on(prev):
+                for s_, e_ in c.windows:
+                    if c.kind == "fixed" and e_ > DAY:
+                        busy.append((0, e_ - DAY, c.kv.get("location", "")))
+        if wake is None and sleep is None and not busy:
+            return self.profile
+        return self.profile.derive(wake, sleep, busy)
+
+    def load_day_if_exists(self, date):
+        return Day.load(self.day_path(date)) if self.has_day(date) else None
 
     # --- days -------------------------------------------------------------
     def day_path(self, date):
@@ -412,16 +579,54 @@ class Vault:
         return self.generate_day(date)
 
     def generate_day(self, date):
-        """A fresh day built from recurring commitments (all ANCHOR unless set)."""
+        """A fresh day built from recurring commitments (ANCHOR unless tier says otherwise);
+        all-day entries go in `## All day`; habits ('any' windows) are placed in free time
+        (not on `mode=away` days); `prep=N` adds a prep block before a commitment."""
+        from .planner import find_slot, fix_travel_buffers, occupancy  # local import: planner imports model
         d = Day(date)
-        blocks = []
-        for c in self.commitments:
-            if c.applies(date):
-                kv = dict(c.kv)
-                tier = kv.pop("tier", "ANCHOR")
-                tb = int(kv.pop("travel_buffer", 0) or 0)
-                blocks.append(Block(c.start, c.end, c.title, tier, tb, "planned", **kv))
+        prof = self.profile_for(date, d)
+        blocks, habits, allday = [], [], []
+        drop = ("unless", "nth", "weeks", "every", "anchor", "monthday", "on", "from", "until", "except",
+                "window", "duration", "travel", "prep", "mode", "min_chunk")
+        for c in self.commitments_on(date):
+            kv = {k: v for k, v in c.kv.items() if k not in drop}
+            if c.kind == "allday":
+                allday.append((c.title, {"mode": c.kv.get("mode", "info"), **{k: v for k, v in kv.items() if k == "note"}}))
+                continue
+            tier = kv.pop("tier", "ANCHOR")
+            explicit = "travel_buffer" in kv
+            tb = int(kv.pop("travel_buffer", 0) or 0)
+            if c.kind == "habit":
+                habits.append((c, tier if "tier" in c.kv else "FLEXIBLE", kv))
+                continue
+            for s_, e_ in c.windows:
+                b = Block(s_, e_, c.title, tier, tb, "planned", **kv)
+                b._explicit_buffer = explicit
+                blocks.append(b)
+                prep = int(c.kv.get("prep", 0) or 0)
+                if prep > 0 and s_ - prep >= prof.wake:
+                    pk = {k: v for k, v in kv.items() if k in ("location", "with")}
+                    blocks.append(Block(s_ - prep, s_, f"Prep: {c.title}", "FLEXIBLE", 0, "planned", category="prep", **pk))
+        away = any(kv.get("mode") == "away" for _, kv in allday)
+        locs = resolve_locations(prof, blocks)
+        prev, prev_end = prof.home, prof.wake
+        for b in sorted(blocks, key=lambda b: b.start):
+            loc = locs[id(b)]
+            if loc != prev and not getattr(b, "_explicit_buffer", False) and b.tier == "ANCHOR":
+                b.travel_buffer = prof.travel(prev, loc, prev_end)
+            prev, prev_end = loc, b.end
+        for c, tier, kv in ([] if away else habits):
+            lo, hi = c.windows[0]
+            dur = int(c.kv["duration"])
+            kv = {k: v for k, v in kv.items() if k != "travel_buffer"}
+            hloc = kv.get("location", "any")      # one value for searching AND for the block ('' = home, absent = any)
+            t = find_slot(prof, occupancy(prof, blocks), dur, lo, min(hi, prof.sleep), hloc,
+                          rb=int(kv.get("return_buffer", 0) or 0), ba=int(kv.get("buffer_after", 0) or 0))
+            if t is not None:
+                blocks.append(Block(t, t + dur, c.title, tier, 0, "planned", **{**kv, "location": hloc}))
+        fix_travel_buffers(prof, blocks, 0)
         d.set_blocks(blocks)
+        d.set_all_day(allday)
         d.path = self.day_path(date)
         return d
 

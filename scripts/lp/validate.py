@@ -4,8 +4,8 @@ Checks: parseable lines, valid tier/status, start<end, no overlaps, sleep window
 preserved, no blocks outside waking hours, travel buffers present and big enough,
 anchors unmoved versus a previous version.
 """
-from .model import ACTIVE, STATUSES, TIERS, Day, Vault
-from .util import fmt_time
+from .model import ACTIVE, STATUSES, TIERS, Day, Vault, resolve_locations
+from .util import fmt_time, parse_time, parse_time_ranges
 
 
 class Issue:
@@ -33,6 +33,20 @@ def validate_day(day, profile, previous=None):
     if profile.todo:
         warn("profile-todo", "profile has TODO fields: " + ", ".join(profile.todo))
 
+    for k in ("wake", "sleep"):
+        v = day.front.get(k)
+        if v not in (None, ""):
+            try:
+                parse_time(v)
+            except ValueError:
+                err("day-field", f"frontmatter {k}: {v!r} is not a time")
+    v = day.front.get("blocked")
+    if v not in (None, ""):
+        try:
+            parse_time_ranges(v)
+        except ValueError:
+            err("day-field", f"frontmatter blocked: {v!r} must look like 13:00-17:00,19:00-20:00")
+
     wake, sleep = profile.wake, profile.sleep
     if (wake + 1440 - sleep) < profile.min_sleep:
         err("sleep-window", f"sleep window {fmt_time(sleep % 1440)}-{fmt_time(wake)} is shorter "
@@ -47,10 +61,26 @@ def validate_day(day, profile, previous=None):
             err("time", f"'{b.title}': end {fmt_time(b.end)} is not after start {fmt_time(b.start)}")
         if b.travel_buffer < 0:
             err("travel", f"'{b.title}': travel_buffer must be a non-negative integer")
+        for k in ("return_buffer", "buffer_after"):
+            v = b.extra.get(k)
+            if v is not None and not str(v).isdigit():
+                err("field", f"'{b.title}': {k}={v!r} must be whole minutes")
+        v = b.extra.get("priority")
+        if v is not None and not (str(v).isdigit() and 1 <= int(v) <= 5):
+            err("field", f"'{b.title}': priority={v!r} must be 1 (most important) to 5")
+        v = b.extra.get("energy")
+        if v is not None and v not in ("high", "low"):
+            err("field", f"'{b.title}': energy={v!r} must be high or low")
+        v = b.extra.get("actual")
+        if v is not None and b.actual is None:
+            err("field", f"'{b.title}': actual={v!r} must look like 09:00-10:30")
+        if b.end - b.start > 1440:
+            err("time", f"'{b.title}': longer than 24 hours; use an all-day entry instead")
 
     act = [b for b in day.blocks if b.active and b.end > b.start and b.category != "sleep"]
     act.sort(key=lambda b: (b.eff_start, b.eff_end))
 
+    # PROTECTED:BEGIN validator invariants (waking hours/sleep, overlap, travel incl. trip home, anchors unmoved)
     # waking hours / sleep preserved
     for b in act:
         if b.eff_start < wake or b.eff_end > sleep:
@@ -65,21 +95,41 @@ def validate_day(day, profile, previous=None):
             err("overlap", f"'{a.title}' ({fmt_time(a.eff_start)}-{fmt_time(a.eff_end)}) overlaps "
                 f"'{b.title}' ({fmt_time(b.eff_start)}-{fmt_time(b.eff_end)})")
 
-    # travel buffers
-    prev_loc, prev_end = profile.home, wake
+    # blocked ranges (day-level `blocked:` / profile busy times) and `after` dependencies
+    for s_, e_, l_ in getattr(profile, "extra_busy", []):
+        for b in act:
+            if b.eff_start < e_ and b.eff_end > s_ and (b.tier != "ANCHOR" or b.location != l_):
+                err("blocked", f"'{b.title}' overlaps blocked time {fmt_time(s_)}-{fmt_time(e_)}")
+    by_title = {b.title: b for b in act}
     for b in act:
-        loc = b.location
-        if loc and loc != prev_loc:
-            need = profile.travel(prev_loc, loc)
-            gap = b.eff_start - prev_end
+        dep = b.extra.get("after")
+        if dep and dep in by_title and by_title[dep].eff_end > b.eff_start:
+            err("after-order", f"'{b.title}' must come after '{dep}' but starts before it ends")
+
+    # travel: every location change needs the trip out AND, at the end of the day, the trip home.
+    locs = resolve_locations(profile, act)
+    prev, prev_loc, prev_end, prev_rb = None, profile.home, wake, 0
+    for b in act:
+        loc = locs[id(b)]
+        gap = b.eff_start - prev_end
+        if loc != prev_loc:
+            need = max(profile.travel(prev_loc, loc, prev_end), prev_rb)
             if b.travel_buffer <= 0 and need > 0:
-                err("travel-missing", f"'{b.title}' is at '{loc}' after '{prev_loc}' but has no travel_buffer")
+                err("travel-missing", f"'{b.title}' is at '{loc}' after '{prev_loc}' but has no "
+                    f"travel_buffer (needs {need} min)")
             if gap < max(b.travel_buffer, need):
                 err("travel-gap", f"'{b.title}': {gap} min gap before it, needs "
                     f"{max(b.travel_buffer, need)} min travel ({prev_loc} -> {loc})")
-        if loc:
-            prev_loc = loc
-        prev_end = max(prev_end, b.eff_end)
+        elif prev is not None and gap < 0 and b.eff_start >= prev.eff_end:
+            err("buffer-after", f"'{b.title}' starts {-gap} min inside the {prev.buffer_after} min buffer "
+                f"after '{prev.title}'")
+        prev, prev_loc, prev_rb = b, loc, b.return_buffer
+        prev_end = max(prev_end, b.eff_end + b.buffer_after)
+    if prev is not None and prev_loc != profile.home:
+        need = max(profile.travel(prev_loc, profile.home, prev_end), prev_rb)
+        if profile.sleep - prev_end < need:
+            err("return-home", f"'{prev.title}' ends at '{prev_loc}' {fmt_time(prev_end)} but the trip home "
+                f"({need} min) does not fit before bedtime {fmt_time(profile.sleep % 1440)}")
 
     # anchors unmoved vs previous version
     if previous is not None:
@@ -94,6 +144,9 @@ def validate_day(day, profile, previous=None):
                 continue
             if (cb.end, cb.tier, cb.location) != (pb.end, pb.tier, pb.location):
                 err("anchor-moved", f"anchor '{pb.title}' changed (end/tier/location)")
+    # PROTECTED:END
+    from .wellbeing import check_day as _wellbeing
+    issues += _wellbeing(day, profile)       # warnings only; never errors
     return issues
 
 
@@ -113,9 +166,40 @@ def validate_vault(vault_path, dates=None, previous_path=None):
             h = v.latest_history(day.date)
             if h:
                 prev = Day.load(h)
-        out[f] = validate_day(day, v.profile, prev)
+        out[f] = validate_day(day, v.profile_for(day.date, day), prev)
     return out
 
 
 def has_errors(issues):
     return any(i.level == "error" for i in issues)
+
+
+def validate_commitments(vault_path, start=None, horizon=400):
+    """Lint commitments.md: syntax, unless= targets/loops, and what it generates over the next
+    `horizon` days (overlaps, travel gaps, hours outside waking time). Returns [Issue]."""
+    import datetime as dt
+    v = Vault(vault_path)
+    issues = [Issue("error", "commitment-syntax", f"commitments.md line {ln}: {msg}" if ln else f"commitments.md: {msg}")
+              for ln, msg in v.commitment_errors]
+    start = start or dt.date.today()
+    seen, applies = {}, {c.title: 0 for c in v.commitments}
+    for n in range(horizon):
+        d = start + dt.timedelta(days=n)
+        for c in v.commitments_on(d):
+            applies[c.title] = applies.get(c.title, 0) + 1
+        day = v.generate_day(d)
+        for i in validate_day(day, v.profile_for(d, day)):
+            if i.level == "error":
+                seen.setdefault((i.code, i.msg), []).append(d)
+        for c in v.commitments_on(d):
+            if c.kind == "habit" and not any(b.title == c.title for b in day.blocks):
+                seen.setdefault(("habit-unplaced", f"habit '{c.title}' found no free slot"), []).append(d)
+    for (code, msg), dates in seen.items():
+        lvl = "warn" if code == "habit-unplaced" else "error"
+        hint = " Add unless=<Title> to one of them if one should replace the other." if code == "overlap" else ""
+        shown = ", ".join(x.isoformat() for x in dates[:3]) + (f" (+{len(dates) - 3} more)" if len(dates) > 3 else "")
+        issues.append(Issue(lvl, f"commitments-{code}", f"{msg} on {len(dates)} day(s): {shown}.{hint}"))
+    for title, n in applies.items():
+        if n == 0:
+            issues.append(Issue("warn", "commitment-never", f"'{title}' never applies in the next {horizon} days (check nth/weeks/from/until/except)"))
+    return issues

@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 from lp import checkin as checkin_mod, nudges, planner  # noqa: E402
 from lp.model import Day, Vault  # noqa: E402
 from lp.util import fmt_time, parse_time  # noqa: E402
-from lp.validate import has_errors, validate_vault  # noqa: E402
+from lp.validate import has_errors, validate_commitments, validate_vault  # noqa: E402
 
 BASE = os.path.join(HERE, "fakevaults", "base")
 SCEN = os.path.join(HERE, "scenarios")
@@ -230,7 +230,42 @@ def run_nudges(spec, scn_dir, verbose=False):
     return chk, log
 
 
-RUNNERS = {"replan": run_replan, "checkin": run_checkin, "nudges": run_nudges}
+def run_commitments(spec, scn_dir, verbose=False):
+    """Generate days from commitments.md and check what applies (and that the lint is clean)."""
+    chk, log = Check(), []
+    tmp = make_vault(scn_dir)
+    try:
+        v = Vault(tmp)
+        chk.eq("commitments.md parses without errors", v.commitment_errors, [])
+        if spec.get("lint", True):
+            first = dt.date.fromisoformat(spec["steps"][0]["date"])
+            bad = [str(i) for i in validate_commitments(tmp, first, spec.get("horizon", 120)) if i.level == "error"]
+            chk.true("commitments lint is clean", not bad, "; ".join(bad))
+        for step in spec["steps"]:
+            d = dt.date.fromisoformat(step["date"])
+            day = v.generate_day(d)
+            got = {}
+            for b in sorted(day.blocks, key=lambda b: b.start):  # repeated titles (several windows) get " (2)", ...
+                k, n = b.title, 2
+                while k in got:
+                    k, n = f"{b.title} ({n})", n + 1
+                got[k] = span(b)
+            log.append(f"{d} {d.strftime('%a')}: " + (", ".join(f"{t} {s}" for t, s in got.items()) or "(nothing)"))
+            exp = step["expect"]
+            if "blocks" in exp:
+                chk.eq(f"{d} blocks", got, exp["blocks"])
+            for t, n in exp.get("travel_buffer", {}).items():
+                b = next((b for b in day.blocks if b.title == t), None)
+                chk.eq(f"{d} travel_buffer of '{t}'", b.travel_buffer if b else None, n)
+            from lp.validate import validate_day
+            errs = [str(i) for i in validate_day(day, v.profile) if i.level == "error"]
+            chk.true(f"{d}: generated day passes the validator", not errs, "; ".join(errs))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return chk, log
+
+
+RUNNERS = {"replan": run_replan, "checkin": run_checkin, "nudges": run_nudges, "commitments": run_commitments}
 
 
 def run_all(filt=None, verbose=False):

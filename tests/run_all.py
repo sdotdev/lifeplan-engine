@@ -19,7 +19,8 @@ sys.path.insert(0, HERE)
 
 import run_scenarios  # noqa: E402
 from lp import leakcheck  # noqa: E402
-from lp.validate import has_errors, validate_vault  # noqa: E402
+from lp.validate import has_errors, validate_commitments, validate_vault  # noqa: E402
+import datetime as dt  # noqa: E402
 
 
 def unit():
@@ -50,13 +51,14 @@ def main():
     ex = validate_vault(os.path.join(ROOT, "vault-example"))
     ex_bad = {p: [str(i) for i in v if i.level == "error"] for p, v in ex.items()}
     ex_bad = {p: v for p, v in ex_bad.items() if v}
+    ex_lint = [str(i) for i in validate_commitments(os.path.join(ROOT, "vault-example"), dt.date(2026, 3, 9), 400) if i.level == "error"]
     integ = None
     if private:
         script = os.path.join(private, "scripts", "integration-test")
         if os.path.exists(script):
             r = subprocess.run([script], capture_output=True, text=True, cwd=private)
             integ = (r.returncode == 0, r.stdout + r.stderr)
-    ok = (ures.wasSuccessful() and all(s["ok"] for s in scen) and not leaks and not ex_bad
+    ok = (ures.wasSuccessful() and all(s["ok"] for s in scen) and not leaks and not ex_bad and not ex_lint
           and (integ is None or integ[0]))
 
     n_checks = sum(len(s["checks"]) for s in scen)
@@ -66,7 +68,7 @@ def main():
          f"| unit tests | {ures.testsRun - len(ures.failures) - len(ures.errors)}/{ures.testsRun} passed |",
          f"| scenarios | {sum(s['ok'] for s in scen)}/{len(scen)} passed ({n_checks} assertions) |",
          f"| leak-check on this repo | {'clean' if not leaks else str(len(leaks)) + ' finding(s)'} |",
-         f"| vault-example validator | {len(ex) - len(ex_bad)}/{len(ex)} notes valid |"]
+         f"| vault-example validator | {len(ex) - len(ex_bad)}/{len(ex)} notes valid; commitments lint {'clean' if not ex_lint else 'FAILED'} |"]
     if integ is not None:
         L.append(f"| integration (private repo via wrapper) | {'PASS' if integ[0] else 'FAIL'} |")
     L += ["", "## What was verified by what", "",
@@ -79,6 +81,15 @@ def main():
           "| estimate error, multipliers, weekly review | **code** | `test_stats_nudges_checkin.py`, scenario 15 |",
           "| watcher fires once, survives restarts, honours quiet hours, mid-block 'now', notifier command | **code** | `tests/unit/test_watch.py` |",
           "| evening shutdown carries unfinished blocks over (asks first) | **code** | scenario 20 |",
+          "| recurrence: nth weekday, alternating weeks, every-N, dates, ranges, except, unless, off periods, windows, habits, travel | **code** | `tests/unit/test_recurrence.py`, scenarios 22-24 (22 is the training-vs-church Sundays case) |",
+          "| commitments lint catches overlaps, typos, loops, never-applying rules | **code** | `test_recurrence.py` |",
+          "| travel both ways incl. the trip home before bed; return_buffer, buffer_after, variable travel | **code** | `test_travel.py`, scenario 22 |",
+          "| priorities, energy, duration ranges, `after`, pause, deadline scheduler with splitting, day overrides, past-midnight | **code** | `test_wave2.py` |",
+          "| goals: parsing and errors, weekly target reserved as defended blocks around commitments, limits/windows/energy/priority, progress, capped carry-over, away-day scaling, shortfall reporting, milestone risk, ICS | **code** | `test_goals.py` |",
+          "| rest and recovery: break-between-work, travel is not rest, downtime floor, evening stop, heavy day/week, crunch opt-out, proposals that never move anchors, goal interaction | **code** | `test_wellbeing.py` (incl. seeded fuzz) |",
+          "| undo and agenda commands | **code** | `test_wellbeing.py` |",
+          "| input hardening: clear errors for profile/inbox/config/day fields, timezone refusal | **code** | `test_lint.py`, `test_recurrence.py` |",
+          "| hard invariants hold under random events; protected invariants unchanged | **code** | `test_invariants.py` (seeded fuzz + `guardrails.lock` tripwire) |",
           "| one check-in question per day | **code** | scenario 18, unit tests |",
           "| nudges and quiet hours | **code** | scenario 19, unit tests |",
           "| .ics output parses (CRLF, folding, escaping, alarms) | **code** | `test_ics.py` (own parser) |",

@@ -9,7 +9,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(parse_time("07:05"), 425)
         self.assertEqual(fmt_time(1440), "24:00")
         with self.assertRaises(ValueError):
-            parse_time("25:00")
+            parse_time("36:00")
 
     def test_yaml_subset(self):
         d = parse_yaml('a: 1\nb: "x y"\nc: [p, q]\nd:\n  - 1\n  - 2\ne:\n  k~l: 5\nf: TODO\n')

@@ -4,10 +4,10 @@
 
 | suite | result |
 |---|---|
-| unit tests | 74/74 passed |
-| scenarios | 21/21 passed (173 assertions) |
+| unit tests | 205/205 passed |
+| scenarios | 25/25 passed (239 assertions) |
 | leak-check on this repo | clean |
-| vault-example validator | 7/7 notes valid |
+| vault-example validator | 7/7 notes valid; commitments lint clean |
 
 ## What was verified by what
 
@@ -21,6 +21,15 @@
 | estimate error, multipliers, weekly review | **code** | `test_stats_nudges_checkin.py`, scenario 15 |
 | watcher fires once, survives restarts, honours quiet hours, mid-block 'now', notifier command | **code** | `tests/unit/test_watch.py` |
 | evening shutdown carries unfinished blocks over (asks first) | **code** | scenario 20 |
+| recurrence: nth weekday, alternating weeks, every-N, dates, ranges, except, unless, off periods, windows, habits, travel | **code** | `tests/unit/test_recurrence.py`, scenarios 22-24 (22 is the training-vs-church Sundays case) |
+| commitments lint catches overlaps, typos, loops, never-applying rules | **code** | `test_recurrence.py` |
+| travel both ways incl. the trip home before bed; return_buffer, buffer_after, variable travel | **code** | `test_travel.py`, scenario 22 |
+| priorities, energy, duration ranges, `after`, pause, deadline scheduler with splitting, day overrides, past-midnight | **code** | `test_wave2.py` |
+| goals: parsing and errors, weekly target reserved as defended blocks around commitments, limits/windows/energy/priority, progress, capped carry-over, away-day scaling, shortfall reporting, milestone risk, ICS | **code** | `test_goals.py` |
+| rest and recovery: break-between-work, travel is not rest, downtime floor, evening stop, heavy day/week, crunch opt-out, proposals that never move anchors, goal interaction | **code** | `test_wellbeing.py` (incl. seeded fuzz) |
+| undo and agenda commands | **code** | `test_wellbeing.py` |
+| input hardening: clear errors for profile/inbox/config/day fields, timezone refusal | **code** | `test_lint.py`, `test_recurrence.py` |
+| hard invariants hold under random events; protected invariants unchanged | **code** | `test_invariants.py` (seeded fuzz + `guardrails.lock` tripwire) |
 | one check-in question per day | **code** | scenario 18, unit tests |
 | nudges and quiet hours | **code** | scenario 19, unit tests |
 | .ics output parses (CRLF, folding, escaping, alarms) | **code** | `test_ics.py` (own parser) |
@@ -32,7 +41,7 @@ The scenarios therefore prove the rules are internally consistent and executable
 
 ## Unit tests per module
 
-- `builtins`: 7
+- `builtins`: 14
 
 ## Scenarios
 
@@ -209,4 +218,54 @@ A planned 19:00-21:00 Study block ran over (actual until 22:00) and is still in 
 - _step 1 [21:15] "wrap up my day" -> Shutdown: nothing unfinished to carry over._
 
 4/4 assertions
+
+### PASS 22-sunday-training-replaces-church
+
+1st and 3rd Sundays are training (08:15-09:45, 10 min each way); every other Sunday is church (09:00-10:00, 5 min walk). Church says unless=Sunday training, so the two never collide, and the lint is clean for the next 120 days. Other weekdays stay empty.
+
+- 2026-03-01 Sun: Sunday training 08:15-09:45
+- 2026-03-08 Sun: Church 09:00-10:00
+- 2026-03-15 Sun: Sunday training 08:15-09:45
+- 2026-03-22 Sun: Church 09:00-10:00
+- 2026-03-29 Sun: Church 09:00-10:00
+- 2026-04-05 Sun: Sunday training 08:15-09:45
+- 2026-03-04 Wed: (nothing)
+
+18/18 assertions
+
+### PASS 23-recurrence-rich-week
+
+A fictional fortnight using most of the recurrence features at once: alternating weeks, every-N-weeks from an anchor, last Friday of the month, a one-off date, a date range with an exception, two time windows, a closed period that cancels only some commitments, and a flexible habit placed around anchors.
+
+- 2026-03-03 Tue: Language class 18:00-19:00
+- 2026-03-10 Tue: Language class 18:00-19:00, Choir 19:00-20:30
+- 2026-03-17 Tue: Language class 18:00-19:00
+- 2026-03-05 Thu: Bins 07:30-07:45, Gym 17:00-18:00
+- 2026-03-12 Thu: Gym 17:00-18:00
+- 2026-03-19 Thu: Bins 07:30-07:45, Gym 17:00-18:00
+- 2026-03-14 Sat: Dentist 10:00-11:00
+- 2026-03-16 Mon: Practice 07:30-08:30, Practice (2) 12:30-13:30, Gym 17:00-18:00
+- 2026-03-23 Mon: Gym 17:00-18:00
+- 2026-03-27 Fri: Month-end review 16:00-17:00
+- 2026-03-31 Tue: (nothing)
+- 2026-04-07 Tue: Choir 19:00-20:30
+
+27/27 assertions
+
+### PASS 24-overrun-on-generated-sunday
+
+No daily note exists for Sunday 2026-03-01: the day is generated from commitments (training on the 1st Sunday, church not generated). Training runs 20 min over; nothing else is planned, so the overrun is recorded and applied automatically.
+
+- _step 1 [09:30] "training is running 20 minutes over" -> 'Sunday training' ran 20 min long: no other blocks needed to move. Applied automatically._
+
+8/8 assertions
+
+### PASS 25-trip-home-is-enforced
+
+An evening seminar on campus ends 21:30 and the drive home is 25 min with bedtime at 23:00. A 75 min extra study session on campus (or a 'portable' one that happens wherever you are) would end at 22:45, so the trip home no longer fits before bed: it must not be placed there. A 60 min home task goes after the trip home (21:55). The validator also fails if the trip home is missing.
+
+- _step 1 [20:00] "I want to study at the campus library for 75 minutes after the seminar" -> 'Library study' does not fit today (90 min free between now and bedtime). What has to give: [1] Defer to a later day (recommended); [2] Do 60 min now, park the rest. Reply 1 or 2._
+- _step 2 [20:00] "I need to do 60 minutes of paperwork at home tonight" -> new item 'Paperwork': added item. Applied automatically._
+
+13/13 assertions
 

@@ -1,0 +1,30 @@
+{
+  "name": "24-overrun-on-generated-sunday",
+  "kind": "replan",
+  "date": "2026-03-01",
+  "description": "No daily note exists for Sunday 2026-03-01: the day is generated from commitments (training on the 1st Sunday, church not generated). Training runs 20 min over; nothing else is planned, so the overrun is recorded and applied automatically.",
+  "steps": [
+    {
+      "now": "09:30",
+      "message": "training is running 20 minutes over",
+      "event": {
+        "type": "extend",
+        "block": "Sunday training",
+        "minutes": 20
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "moved": {}
+      }
+    }
+  ],
+  "final": {
+    "actual": {
+      "Sunday training": "08:15-10:05"
+    },
+    "blocks": {
+      "Sunday training": "08:15-09:45"
+    }
+  }
+}

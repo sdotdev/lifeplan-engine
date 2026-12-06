@@ -13,7 +13,8 @@ time-blocked in markdown files, re-plans automatically, and only asks when a dec
 skill/          SKILL.md + rules/*.md (vault model, replanning, check-ins, onboarding)
 templates/      profile, commitments, inbox, daily note, weekly review, stats, config
 scripts/        validate.py, ics_export.py, stats.py, nudges.py, leak-check, lifeplan.py (replan/checkin helpers)
-tests/          fake vaults, 20 scenarios, unit tests, runner, REPORT.md
+tests/          fake vaults, scenarios, unit tests, runner, REPORT.md
+AGENTS.md       how an AI agent may safely change the engine (procedure + hard invariants + tripwire)
 vault-example/  a realistic fictional week with one messy re-planned day (Wed 2026-03-11)
 ```
 
@@ -45,16 +46,42 @@ the repo checked out next to it (or as a submodule; see below). Other agents: po
 5. In Obsidian, exclude `engine/` (Settings -> Files and links -> Excluded files) so rules and tests do not clutter your vault.
 6. Validate any time: `python3 engine/scripts/validate.py .`
 
+## Recurring commitments
+`commitments.md` understands weekdays, `nth` weekday of the month (1st/3rd Sunday, last Friday), alternating weeks, every N days/weeks
+from an anchor, month days, specific dates and ranges, active periods, exceptions, several time windows, "unless" (one commitment
+replaces another), closed periods (holidays), flexible habits, and travel time each way. Example, one line each:
+```
+- Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
+- Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
+```
+Also: all-day/multi-day events (`allday ... mode=away`), `prep=`, `return_buffer=`, `buffer_after=`, past-midnight windows (`22:00-25:00`),
+variable travel (`25/40` with `peak_hours`), and per-day overrides in a daily note (`wake`, `sleep`, `blocked`). Travel is enforced **both ways**,
+including the trip home before bed. Inbox items take `priority`, `energy`, `after`, duration ranges and `min_chunk`;
+`lifeplan.py schedule` plans the inbox against deadlines. Timezones are out of scope (see `DECISIONS.md`).
+`validate.py VAULT --commitments` lints the file by generating the next 400 days. Syntax: `skill/rules/vault-model.md`.
+
+## Goals and weekly planning
+`goals.md` holds the big things (a business, a thesis) with a weekly time target, session sizes, days/window and milestones.
+`lifeplan.py week VAULT` proposes protected goal blocks around your commitments; `lifeplan.py goals VAULT` shows progress, the free time
+actually available in coming weeks, and whether milestone dates are realistic. Shortfalls roll forward (capped). See `skill/rules/goals.md`.
+`lifeplan.py calendar VAULT` writes `calendar/lifeplan.ics`, which Obsidian's Full Calendar plugin can show as a visual calendar.
+
+## Rest and recovery
+The validator warns (never errors) about long runs of demanding work without a break, work after an evening stop, too little downtime, overbooked or
+heavy days; `lifeplan.py wellbeing VAULT --week` adds week checks (no lighter day, runs of heavy days, low energy ratings). `wellbeing --apply` proposes
+breathers and a bounded downtime block; goal sessions leave breathers too. `crunch: true` opts a day out. Settings and rationale: `skill/rules/wellbeing.md`.
+Also: `lifeplan.py undo --date D` restores the previous version of a day, `agenda` prints a day as plain text.
+
 ## Scripts (all take a vault path)
 | script | what it does |
 |---|---|
-| `validate.py VAULT [--date D] [--previous FILE] [--strict]` | checks notes: overlaps, sleep window, waking hours, travel buffers, tiers/status, anchors unmoved vs previous version (auto-found in `.lifeplan/history/`). Exit 1 on errors. |
+| `validate.py VAULT [--date D] [--previous FILE] [--strict] [--commitments]` | checks notes: overlaps, sleep window, waking hours, travel buffers, tiers/status, anchors unmoved vs previous version (auto-found in `.lifeplan/history/`). Exit 1 on errors. |
 | `ics_export.py VAULT [-o out.ics] [--date D]` | RFC 5545 calendar with an alarm per block (lead from `nudge_lead_minutes`) and travel events. Subscribe/import on your phone. |
 | `stats.py VAULT [--write] [--weekly MONDAY]` | planned-vs-actual error per category; `--write` updates `stats.md`; `--weekly` writes `weekly/YYYY-Www.md`. |
 | `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
 | `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
-| `lifeplan.py replan\|checkin ...` | reference replanner and check-in picker (the rules as code). |
+| `lifeplan.py generate\|replan\|schedule\|week\|goals\|wellbeing\|agenda\|undo\|calendar\|checkin\|guardrails ...` | reference replanner, deadline scheduler, week planner for goals, goal report, calendar file, check-in picker, and the invariant tripwire check (the rules as code). |
 
 ## Proactive layer: the watcher and notifiers
 `scripts/watch.py VAULT` is a small standard-library watcher (idea borrowed from file-watcher planners: the filesystem is the API).
@@ -83,9 +110,13 @@ For calendar-native alerts use `ics_export.py` and subscribe to the file on your
 4. Never copy personal data here. `scripts/leak-check --profile <private>/profile.md` checks that nothing from your profile leaked; the pre-commit hook runs the pattern checks.
 
 ## Tests
-`python3 tests/run_all.py` runs unit tests, 20 scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
+`python3 tests/run_all.py` runs unit tests (including a seeded fuzzer that checks the hard invariants), the scenarios (meeting overrun, sudden free time, travel, sleep squeeze, deadlines,
 sick day, evening shutdown, two disruptions, impossible overload, the auto-apply boundary, vague input, ...), leak-check and the example vault, then
 rewrites [`tests/REPORT.md`](tests/REPORT.md) including which behaviours were verified by code versus an LLM.
+
+## Letting an AI change the engine
+See [AGENTS.md](AGENTS.md): failing test first, rules and code together, full suite green, no personal data, and a hash tripwire
+(`guardrails.lock`) so the hard invariants can only change with a human's explicit yes.
 
 ## License
 MIT. See [LICENSE](LICENSE).

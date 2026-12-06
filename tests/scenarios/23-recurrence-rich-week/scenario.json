@@ -1,0 +1,110 @@
+{
+  "name": "23-recurrence-rich-week",
+  "kind": "commitments",
+  "description": "A fictional fortnight using most of the recurrence features at once: alternating weeks, every-N-weeks from an anchor, last Friday of the month, a one-off date, a date range with an exception, two time windows, a closed period that cancels only some commitments, and a flexible habit placed around anchors.",
+  "horizon": 90,
+  "steps": [
+    {
+      "date": "2026-03-03",
+      "expect": {
+        "blocks": {
+          "Language class": "18:00-19:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-10",
+      "expect": {
+        "blocks": {
+          "Language class": "18:00-19:00",
+          "Choir": "19:00-20:30"
+        }
+      }
+    },
+    {
+      "date": "2026-03-17",
+      "expect": {
+        "blocks": {
+          "Language class": "18:00-19:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-05",
+      "expect": {
+        "blocks": {
+          "Bins": "07:30-07:45",
+          "Gym": "17:00-18:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-12",
+      "expect": {
+        "blocks": {
+          "Gym": "17:00-18:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-19",
+      "expect": {
+        "blocks": {
+          "Bins": "07:30-07:45",
+          "Gym": "17:00-18:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-14",
+      "expect": {
+        "blocks": {
+          "Dentist": "10:00-11:00"
+        },
+        "travel_buffer": {
+          "Dentist": 20
+        }
+      }
+    },
+    {
+      "date": "2026-03-16",
+      "expect": {
+        "blocks": {
+          "Practice": "07:30-08:30",
+          "Practice (2)": "12:30-13:30",
+          "Gym": "17:00-18:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-23",
+      "expect": {
+        "blocks": {
+          "Gym": "17:00-18:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-27",
+      "expect": {
+        "blocks": {
+          "Month-end review": "16:00-17:00"
+        }
+      }
+    },
+    {
+      "date": "2026-03-31",
+      "expect": {
+        "blocks": {}
+      }
+    },
+    {
+      "date": "2026-04-07",
+      "expect": {
+        "blocks": {
+          "Choir": "19:00-20:30"
+        }
+      }
+    }
+  ]
+}

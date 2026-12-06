@@ -22,6 +22,140 @@
 - **Remotes**: both repos were handed over with GitHub remotes already attached. Nothing was pushed.
 - **No git history rewrite** of the attached initial commits; work is committed on the branch the environment created.
 
+## Recurrence model (commitments.md)
+Triggered by a real failure: a vault could not say "training on the 1st and 3rd Sundays, otherwise church" and the assistant had to type Sunday items into each daily note by hand.
+- **Same line format, backward compatible.** `- Mon,Wed 09:00-10:30 | Title | ...` still works unchanged; new behaviour is extra `key=value` fields. All keys on a line are ANDed. No YAML anchors, no database.
+- **Selectors**: `nth` (incl. -1 = last), ISO-week `weeks=even|odd`, `every=Nd|Nw` + required `anchor`, `monthday` (incl. `last`), `on` dates/ranges, `from`/`until`, `except`. Day ranges (`Mon-Fri`, wrapping `Fri-Mon`).
+- **`unless=Title`** instead of priorities or explicit "replaces" lists: a commitment is dropped on days when the named one applies. Chains work; loops and unknown titles are lint errors. Chosen because it reads like the sentence a person says and needs no ordering.
+- **`off` lines** for closed periods (optionally targeted with `applies=`), so a holiday is one line, not an `except` on every commitment.
+- **Several windows** for one commitment generate one block per window (same title, different start).
+- **`travel=N` means N minutes each way** between home and the location; it is merged into the vault's travel table (explicit `profile.md` pairs win). A generated anchor with no explicit `travel_buffer` gets one from the previous located block, so the validator's travel rule cannot fail on omission.
+- **Habits** (`any` + `duration` + `window`) are generated as FLEXIBLE blocks into free time. Weekly quotas ("3x a week, any day") are not modelled; use preferred days.
+- **Lint** (`validate.py --commitments`) generates 400 days and reports syntax errors, unknown keys (typos like `frm=`), `unless` problems, rules that never apply, overlaps (with dates and an `unless` hint), travel gaps and out-of-hours blocks, each with example dates. Habits that find no slot are warnings.
+- **Unknown keys are errors**, not ignored, so a typo cannot silently drop a rule.
+- **Not modelled (yet)**: timezones/DST (out of scope), "Nth weekday from the end other than last", weekly quotas, public-holiday calendars (use `off` lines), per-occurrence overrides other than `except` + a one-off `on=` line.
+- **Safety net in the rules**: the skill is told never to work around a missing recurrence feature by hand-copying items into daily notes.
+
+## Goals and week planning (researched, then built)
+The ask: manage big goals (a business) as first-class things with deliberate weekly time **around** fixed commitments, not just filling gaps. This
+moves "whole-week planning" from out of scope into scope (the one-day-at-a-time replanner stays; the week planner sits on top of it).
+
+**Researched** (public pages only; no code or text copied): Reclaim.ai's help on [Habits vs Tasks vs Focus Time](https://help.reclaim.ai/en/articles/11325700-habits-vs-tasks-vs-focus-time-when-to-use-each-in-reclaim)
+and [Focus Time](https://help.reclaim.ai/en/articles/6332766-how-to-use-reclaim-habits-to-create-focus-time); Motion/Sunsama comparisons ([Reclaim vs Motion](https://reclaim.ai/blog/motion-vs-reclaim),
+[Sunsama vs Reclaim](https://reclaim.ai/blog/sunsama-vs-reclaim)); the 12 Week Year weekly execution routine and scorecard ([overview](https://monday.com/blog/12-week-year-time-management-system));
+the GTD weekly review ([Todoist summary](https://todoist.com/productivity-methods/weekly-review)). I know OKRs, PARA and "ideal week" templates from general knowledge and did not fetch sources for them.
+
+**Adopted**
+- **A weekly target per goal that the scheduler defends** (Reclaim "proactive" Focus: a weekly goal, min/max session, ideal hours per day). Here: `weekly`, `min_session`, `max_session`, `per_day`.
+  Chosen over "reactive" (only reserve when at risk) because the user wants the time protected up front.
+- **Ideal-week constraints as data**, not a template you must keep copying: `days` and `window` say when a goal may happen; `energy` prefers the high-energy window.
+- **Habits vs tasks vs focus** distinction: our inbox (deadline tasks) and habits (commitments) already exist; goals are the third kind, "general protection of deep work toward an outcome".
+- **Scorecard and weekly review** (12 Week Year, GTD): done vs target per goal is in the weekly review; the weekly planning routine is a ritual (`rules/routines.md`).
+- **Milestones with an hours estimate** to answer "is the date realistic?": hours needed per week to hit the due date versus the weekly target, flagged AT RISK. This is the long-term view without a goal cascade.
+- **Shortfall rolls forward, capped** (`catchup`, default half of `weekly`): a missed week raises the next one a little, never into an impossible week. A week with no notes carries nothing.
+- **Away days scale the target** (all-day `mode=away` days do not count), so a holiday does not create a phantom shortfall.
+
+**Not adopted (and why)**
+- Motion-style continuous auto-rescheduling of everything: against ask-before-big-changes. The week plan is **always a proposal**; applying needs a yes.
+- Reclaim's "move a block and it locks": our blocks are already frozen once started/done, and anchors never move. Goal blocks are FLEXIBLE (they slide, are never dropped).
+- 12-week cycles/OKR trees/PARA folders: a different product; `from`/`until` and milestones cover the need without a hierarchy.
+- Auto-raising targets from history: surfaced in the report and weekly review, changed only by the person.
+
+**Design choices**
+- `goals.md` uses the same one-line `key=value` style as commitments, with indented milestones; unknown fields and bare numbers (`weekly=10`) are errors, because a silently ignored target is the worst failure here.
+- Goal sessions are ordinary blocks (`category=goal | goal=<Title>`), so the validator, replanner, travel rules, ICS and stats all apply unchanged; the invariants are untouched.
+- Session placement: goals by priority; each session goes to the allowed day with the least goal time so far (spreads work), earliest feasible slot in the window; only the last session may be shorter than `min_session` (floor 30 min).
+- Capacity honesty: if the target cannot fit, the plan says how short it is and offers lowering the target, widening days/window, or freeing time.
+
+## Obsidian calendar (Full Calendar Remastered)
+Researched the plugin's [docs](https://obsidian-full-calendar-remastered.github.io/plugin-full-calendar/): its **Full Note** source wants one note per event with `title/date/startTime/endTime/allDay` frontmatter,
+its **Daily Note** source wants checklist lines under a heading (`- 09:00 - 10:30 Title` or inline `[startTime:: ]` fields), and it can read a **local ICS file by vault-relative path**, read-only.
+Our daily note is one file with many pipe-separated block lines, which neither note-based source can read without rewriting our format (and a rewrite would break the validator's single parsed syntax).
+**Chosen: the local ICS source.** The engine writes `calendar/lifeplan.ics` into the vault (config `calendar_ics`) and refreshes it after every applied change (`replan`, `schedule`, `week`) and on `lifeplan.py calendar`.
+It carries timed blocks, travel events, goal sessions (with `goal=` in the description) and all-day entries, so Obsidian shows exactly what the phone calendar shows. Read-only inside Obsidian by design: edits go through the planner.
+I did not hand-write the plugin's `data.json` because its schema is not documented; the vault README gives the two-step setup instead.
+
+## Rest and recovery (researched, then built)
+The ask: protect breaks and downtime so a full plan does not become burnout, but not so much that it nags or blocks a deliberately busy day.
+
+**Researched** (public pages; read for findings, not copied): Microsoft's [brain research on back-to-back meetings](https://www.microsoft.com/en-us/worklab/work-trend-index/brain-research)
+(small EEG study, 14 people: 10-minute breaks between meetings kept stress from building up and kept engagement higher; a small sample, so I used it as a reason for a *default*, not a law) and its
+[better-breaks guidance](https://www.microsoft.com/en-us/worklab/techniques-for-better-breaks); a study on [boundaryless working hours and recovery](https://pmc.ncbi.nlm.nih.gov/articles/PMC8383256)
+(psychological detachment is the mechanism; high-quality leisure did not offset lost recovery time, which is why a downtime floor and an evening stop exist and why overtime-like pattern warnings matter).
+That article is about working-hours boundaries, **not** micro-breaks, and I did not find a source in this pass for a specific number of minutes. The ~90-minute ultradian cycle, Pomodoro-style short breaks and
+"microbreaks" are from general knowledge; I did not fetch sources for them, so the numbers below are defaults chosen to be moderate and configurable, not scientifically derived.
+
+**Adopted**
+- **Breather between demanding blocks** (`break_minutes` 10) and a **cap on continuous demanding work** (`max_continuous_minutes` 120; 90 is the folk-science ideal but a stricter default would nag).
+  A free gap after travel, or a meal/gym block, counts; travel does not.
+- **Daily downtime floor** (`min_downtime_minutes` 90: rest blocks plus unscheduled gaps) and an **evening hard stop** (default 2h before sleep): detachment from work needs time that is actually free.
+- **Heavy-day, overbooked (default 85% booked) and week checks**: no lighter day, three heavy days in a row, weekly total, many crunch days, and a **daily energy rating** (1-5) as the early-warning signal. The overbooked check doubles as the planning-fallacy buffer: slack for things that run over.
+- **Goal planning respects it**: goal sessions leave a breather after each and skip an already heavy day (the shortfall is reported rather than hidden).
+- **Opt-out per day** (`crunch: true`) and globally (`wellbeing: off`): a busy day is the person's call. After a crunch day the weekly review still flags a pattern.
+
+**Principles kept**: warnings (never validator errors), proposals only (they add blocks, so they ask first), anchors never moved (back-to-back anchors get an honest note, not a pretend fix), bounded (downtime proposals 30-90 min, never on a crunch day).
+**Not adopted**: forced breaks, auto-inserting rest into every gap, step/hydration/posture reminders (a different product), scoring "burnout risk" with a made-up formula, mood journaling beyond a 1-5 rating.
+
+## Gap analysis: what a serious life planner has that this lacked
+Candidates, with the call I made (sources: the Reclaim/Motion/Sunsama comparisons already cited above and general knowledge; no new fetch):
+| candidate | call | why |
+|---|---|---|
+| Rest/recovery/buffers | **built** (above) | the user's explicit need; direct burnout risk |
+| **Undo** of a re-plan | **built** (`lifeplan.py undo --date D`) | the rules promise "reversible, old version in history" but there was no command; undo itself is undoable (current version is snapshotted first) |
+| **Plain-text agenda** (`agenda`) | **built** | quick phone/terminal/LLM view of a day or week without opening Obsidian |
+| Energy/mood signal over time | **built, minimal** (`energy_rating` 1-5 in a day's frontmatter, shown in the weekly review, feeds `low-energy`) | cheapest honest burnout early-warning; no journaling system |
+| Slack/contingency for the planning fallacy | **built** (overbooked %) | complements the learned estimate multipliers |
+| Weekly/goal planning | already built (goals section) | |
+| Time zones, shared calendars, free/busy sync | **left out** | needs accounts/credentials; breaks "vault is source of truth"; timezones already out of scope |
+| Habit streaks/gamification | **left out** | pressure is the opposite of this ask; completion stats and "often skipped" already exist |
+| OKR/PARA hierarchies, monthly/quarterly review machinery | **left out** | a different product; goals with milestones cover it |
+| Task manager features (subtasks, tags, kanban) | **left out** | the inbox + goals + milestones are enough; Obsidian plugins do this better |
+| Finance/bills/health tracking | **left out** | out of scope; an all-day `mode=info` reminder covers "renew passport" |
+| Weather/traffic-aware planning | **left out** | live data and credentials; static travel times (off-peak/peak) are the line |
+| Notifications | already built (watcher) | |
+
+## Return travel, locations and the "does everything work" upgrade
+Prompted by a real miss: the engine checked the trip *out* to a commitment but not the trip *home*, so a 20 minute
+drive back from training was never accounted for. Decisions:
+- **No `location` means at home** (`home_location`); `location=any` means portable (happens wherever you are, no travel); items the
+  planner creates default to `any`. Before, blocks without a location silently inherited the previous place, which hid trips.
+- **Both directions are enforced.** The validator now fails on a missing/too-short trip out *and* on `return-home` (the trip to
+  `home_location` must fit before bedtime after the last away block). The planner reserves that room when placing anything
+  (`occupancy` has a virtual "at home from bedtime" entry) and when sliding blocks, and keeps it through replans.
+- **`return_buffer`** (extra time before leaving a place: parking, changing) and **`buffer_after`** (free time kept after a block) are
+  per-block fields; both are honoured by the validator and the planner. A commitment's own `travel_buffer` stays a floor.
+- **Variable travel**: a pair may be `25/40` (off-peak/peak) with `peak_hours` in the profile; the time at departure decides.
+- **Travel never overlaps other blocks**; anchors keep (or grow) their `travel_buffer` when the block before them changes. Their time,
+  tier and location are never touched.
+- **Priorities** (1-5, default 3) decide which droppable is cut first and what the inbox scheduler places first; **energy** (`high`/`low`)
+  is a tie-breaker between equally disruptive slots; **`after=`** orders blocks/items; **duration ranges** `45-90` take the longest that fits;
+  **`prep=`** adds a prep block; **`pause`** records the done part and reschedules the rest; **`lifeplan.py schedule`** places the inbox against
+  deadlines and splits big items into chunks (`min_chunk`), flagging anything **at risk**.
+- **Day-level overrides** in a daily note's frontmatter: `wake`, `sleep`, `blocked`. Blocks can run past midnight (`22:00-25:00`) and then occupy
+  the next day's small hours; `sleep: "24:30"` allows a bedtime after midnight. All-day/multi-day events live in `## All day` and in the `.ics`.
+- **Hardening**: profile, inbox, config and daily-note fields are linted with sentences that say what to fix (`validate.py` runs it).
+- The fuzzer found real bugs, now fixed and pinned: an overrun running into an anchor or past bedtime (now recorded only up to it), a retroactive
+  overrun swallowing blocks that were due earlier (they become `skipped`), droppables overlapping each other, extending a block that had not
+  started (now simply longer), stale travel buffers on anchors.
+
+## Guardrails for letting an AI change the engine
+`AGENTS.md` is the procedure (failing test first, rules and code together, full suite, no personal data, bump the vault pin, record here). The
+hard invariants (anchors never move, sleep preserved, no overlap/travel, ask before big changes, frozen blocks frozen) are written in
+`skill/rules/replanning.md` and guarded by a tripwire: `guardrails.lock` holds hashes of that text, of the validator checks marked `PROTECTED`
+and of `AUTO_MAX_SHIFT`; a test fails if they change. `tests/unit/test_invariants.py` also fuzzes random events (seeded) and asserts every result
+satisfies the validator and the auto-apply boundary. Changing a protected piece needs the human's explicit yes, then `guardrails.py --accept` and a
+note here. Honest limit: this stops accidental weakening and makes deliberate weakening visible; it cannot stop a person from approving a bad change.
+
+## Out of scope (by design) and what to do instead
+- **Timezones / DST**: all times are local wall-clock. A `tz=` key is refused with an explanation. For a trip, add an all-day `mode=away` entry and write that
+  day's times where you will be. A real timezone model would touch every comparison and is not worth it for a personal planner.
+- **Other people's calendars / availability** (no sync, no free-busy): `with=` only controls the ask-before-changing boundary.
+- **Travel from live traffic**: travel times are static numbers (optionally off-peak/peak), not looked up.
+- **Global whole-week optimisation**: the week planner reserves goal time greedily by priority and does not re-shuffle fixed work or search for the mathematically best week.
+- **Recurring tasks with completion-based schedules** ("every 2 weeks after I last did it"): use `every=2w` with an anchor date and re-anchor by hand.
+- **Events longer than 24 hours as a timed block**: use an all-day entry.
+- **Natural-language parsing**: the LLM's job; `interpret()` is only a regex fallback.
+
 ## Borrowed from other projects (reviewed from public pages and READMEs; no code copied)
 Reviewed: a closed-loop Obsidian planner write-up (scheduled Claude run + "DayWatch" file watcher), `obsidian-claude-pkm`, `work-buddy`.
 Not reviewed in depth: the "Daily Planner" skill, Iantha, and the paid planners (Motion, Reclaim, Morgen), which are not open source or were only seen in summaries.
@@ -47,15 +181,15 @@ See `tests/REPORT.md`. Short version: all rules are verified through the code re
 
 ## Known limitations
 - The replanner works on one day at a time plus spill to later days; it does not re-optimise a whole week.
-- Droppables are cut latest-first; there is no per-item priority.
-- Location carry-over for blocks without `location` is approximate (they inherit the previous located block's place).
+- Droppables are cut lowest-priority first, then latest first (priority is 1-5, default 3).
+- A block with no `location` is at home; use `location=any` for portable tasks (see the return-travel section).
 - `interpret()` is a handful of regexes; real language understanding is the LLM's job.
-- Midnight-crossing blocks are not supported; bedtime after midnight is capped at 24:00.
-- Recurring commitments cannot yet express exceptions (holidays) or biweekly patterns.
+- Past-midnight blocks work (`22:00-25:00`); a block cannot be longer than 24 hours.
+- Recurrence is rich (see above) but is not completion-based; timezones are out of scope (see above).
 
 ## Open questions for you
 1. Should meals ever be auto-dropped on an overload day, or stay protected as now?
 2. Is 30 minutes the right auto-apply limit, and should it differ by tier?
-3. Do you want a priority field so droppables are cut by importance, not just by lateness?
+3. Is priority 1-5 (default 3) the right granularity for droppables and the inbox?
 4. Should unanswered check-ins carry over to the next day, or expire?
 5. Which messaging agent will you wire the notifier to? That decides whether the nudge output format needs changing.

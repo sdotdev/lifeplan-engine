@@ -5,14 +5,47 @@ DAY = 1440
 
 
 def parse_time(s):
-    """'HH:MM' -> minutes since midnight. '24:00' is allowed (end of day)."""
+    """'HH:MM' -> minutes since midnight. Hours 24-35 mean "after midnight" ('25:30' is 01:30
+    the next day), which is how blocks and bedtimes that cross midnight are written."""
     m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(s))
     if not m:
         raise ValueError(f"bad time: {s!r}")
     h, mi = int(m.group(1)), int(m.group(2))
-    if h > 24 or mi > 59 or (h == 24 and mi):
+    if h > 35 or mi > 59:
         raise ValueError(f"bad time: {s!r}")
     return h * 60 + mi
+
+
+def parse_duration(v):
+    """'60' -> (60, 60); '45-90' or '45..90' -> (45, 90). Raises ValueError."""
+    if isinstance(v, int):
+        lo = hi = v
+    else:
+        m = re.fullmatch(r"\s*(\d+)\s*(?:(?:-|\.\.)\s*(\d+))?\s*", str(v))
+        if not m:
+            raise ValueError(f"bad duration {v!r} (minutes, or a range like 45-90)")
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.group(2) else lo
+    if lo <= 0 or hi < lo:
+        raise ValueError(f"bad duration {v!r}")
+    return lo, hi
+
+
+def parse_time_ranges(spec):
+    """'09:00-12:00,14:00-15:00' -> [(540, 720), (840, 900)]"""
+    out = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        a, sep, b = part.partition("-")
+        if not sep:
+            raise ValueError(f"bad time range {part!r}")
+        s_, e_ = parse_time(a), parse_time(b)
+        if e_ <= s_:
+            raise ValueError(f"time range {part!r} ends before it starts")
+        out.append((s_, e_))
+    return out
 
 
 def fmt_time(m):

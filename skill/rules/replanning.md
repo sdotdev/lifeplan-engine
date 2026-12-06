@@ -8,9 +8,20 @@ Everything is measured in minutes. "Now" is the current local time. Blocks that 
 started, finished, or are `done`/`skipped`/`moved` are **frozen**; only future `planned`
 blocks may change.
 
+## Hard invariants (never relax these)
+<!-- HARD-INVARIANTS:BEGIN -->
+1. **Anchors never move.** Their times, tier and location are changed only by the person, never by a re-plan.
+2. **Sleep is preserved.** Nothing is scheduled before `wake` or after `sleep`, and no override trades sleep for work.
+3. **Nothing overlaps**, and every change of place leaves enough travel time, including the trip home before bed.
+4. **Ask before big changes.** Auto-apply only when reversible, no shift over 30 minutes, no anchor touched and no other people involved; cutting, deferring, sending to the inbox, sick days and anything with other people are proposals that wait for a yes.
+5. **Frozen blocks stay frozen.** Anything started, `done`, `skipped` or `moved` is never rewritten.
+<!-- HARD-INVARIANTS:END -->
+A change to this section, to the validator checks marked `PROTECTED`, or to `AUTO_MAX_SHIFT` needs the person's
+explicit approval (see `AGENTS.md`).
+
 ## 0. Understand
 Map the message to one event: `extend` (a block ran/runs long), `add` (new item),
-`cancel`, `free_time`, `sick`, or `unclear`.
+`cancel`, `free_time`, `sick`, `pause` (stopped part-way: record what was done, reschedule the rest), or `unclear`.
 **Vague input** ("something came up", "things changed"): change nothing, ask exactly one short
 question ("What changed: did something run long, get cancelled, or is something new?"). Never guess a big change.
 If the user names a block you cannot find, ask which one.
@@ -35,6 +46,15 @@ fact is not "touching an anchor".
 6. **Always add travel time** between blocks at different locations (profile `travel_minutes`;
    `default_travel_minutes` if unlisted) and set `travel_buffer` on the block that follows.
 7. Frozen blocks (started, done) are never moved.
+8. **Within a tier, priority decides** (1 most important, default 3): lower-priority DROPPABLEs are cut first (then latest first).
+   An `energy=high` item prefers the person's high-energy window when two slots disturb the day equally.
+   `after=<title>` blocks and items never start before that block ends. A duration range (`45-90`) takes the
+   longest that fits and never less than the low end.
+9. **Travel is both ways.** Place things so that the trip to the next block *and* the trip home before bed fit.
+   `return_buffer` and `buffer_after` count as time that is not free.
+10. **An overrun cannot eat what cannot move.** A FLEXIBLE block that overruns is recorded only up to the next anchor and
+    never past bedtime (say so); blocks that were due to have started and are swallowed by an overrun are `skipped`.
+    Extending a block that has not started just makes it longer.
 
 ## 3. Auto-apply vs ask
 Apply immediately and tell the user only if **ALL** are true:
@@ -64,6 +84,24 @@ Reply "1" or "2" applies that option. Not answering changes nothing.
 Approval required. Anchors stay put but are listed as "tell the people involved or tell me to skip it".
 Meals stay. Gym and DROPPABLE blocks are skipped. Other FLEXIBLE blocks are deferred to the next days
 with room (or the inbox). Offer rest, not a pep talk.
+
+## 5a0. Recovery
+Breather and Downtime blocks are FLEXIBLE (never DROPPABLE): re-plans slide them, they are not cut automatically to make
+room, and cutting one by choice needs the same approval as any cut. See `wellbeing.md`.
+
+## 5a. Goal blocks
+Blocks with `goal=` (category `goal`) are defended time: FLEXIBLE, never cut as droppables, slid later before other flexible work of
+equal or lower priority is disturbed, and carried over at shutdown. Missing goal time is a shortfall that rolls forward (`goals.md`
+rules), not something to silently drop.
+
+## 5b. Pause
+`pause` (stopped part-way, or interrupted): mark the running block `done` with `actual` ending now, and schedule the
+remainder as a new item "<Title> (rest)" by the normal placement order.
+
+## 5c. Scheduling the inbox against deadlines
+`lifeplan.py schedule` places open inbox items earliest-due first (then priority), each whole on the first day it fits,
+or split into chunks of at least `min_chunk` over several days when no single day has room. `after=` items wait for their
+predecessor. What cannot fit before its `due` stays in the inbox and is reported as **at risk**. Always a proposal.
 
 ## 6. Free time / cancellations
 Fill the gap from `inbox.md` (soonest `due` first, then shortest), respecting travel. If nothing fits, leave the
