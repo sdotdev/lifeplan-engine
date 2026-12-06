@@ -333,6 +333,7 @@ def replan(vault, date, now, event):
       free_time from, to           (fill with inbox items)
       cancel   block [, fill]
       sick     [from, days]
+      rollover (evening shutdown: carry unfinished blocks to the next days)
       unclear  (needs one clarifying question)
     """
     if isinstance(now, str):
@@ -396,6 +397,8 @@ def replan(vault, date, now, event):
         return _fill_window(vault, work, res, date, now, event)
     elif typ == "sick":
         return _sick(vault, work, res, date, now, event)
+    elif typ == "rollover":
+        return _rollover(vault, work, res, date, now)
     else:
         return _clarify(res, f"I don't know how to handle event type {typ!r}.")
 
@@ -834,6 +837,45 @@ def _sick(vault, work, res, date, now, event):
                    ("sent the rest to the inbox. " if res.inbox_add else "") +
                    ("Anchors untouched: " + "; ".join(res.attention) + " " if res.attention else "") +
                    "Needs your OK. Reply 'ok' to apply. Rest up.")
+    return res
+
+
+def _rollover(vault, work, res, date, now):
+    """Evening shutdown. Past blocks still marked planned were not logged as done:
+    carry FLEXIBLE work to the next days, skip DROPPABLE ones, never touch meals or anchors.
+    Always a proposal (it moves things to another day)."""
+    day = work.day(date)
+    carry = []
+    for b in day.blocks:
+        if b.status != "planned" or b.end > now or b.category == "meal":
+            continue
+        if b.tier == "ANCHOR":
+            res.attention.append(f"'{b.title}' ({fmt_time(b.start)}) is still marked planned: tell me if it was done or skipped.")
+        elif b.tier == "DROPPABLE":
+            b.status, b.extra["note"] = "skipped", "not done"
+            res.dropped.append(b.title)
+            res.changes.append(f"{fmt_time(now)} '{b.title}' not done: skipped (droppable).")
+        else:
+            carry.append((b, block_to_item(b)))
+            b.status, b.extra["note"] = "moved", "carried over"
+    placed, un = spill(vault, work, [i for _, i in carry], date)
+    for i, d, t in placed:
+        res.deferred.append((i["title"], d))
+        res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: carried over to {d.isoformat()} {fmt_time(t)}.")
+    for i in un:
+        res.inbox_add.append(_inbox_item_from(i, "carried over; no room soon"))
+        res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: sent to the inbox (no room soon).")
+    if not carry and not res.dropped:
+        res.kind, res.auto_apply = "nochange", True
+        res.summary = "Shutdown: nothing unfinished to carry over." + (" " + " ".join(res.attention) if res.attention else "")
+        return res
+    res.reasons = ["carrying unfinished blocks to another day moves them (and may cut some)"]
+    res.days = {d: dy for d, dy in work.touched.items()}
+    res.before = {d: work.original(d) for d in res.days}
+    res.auto_apply = False
+    res.summary = ("Shutdown: " + (f"carry over {len(carry)} unfinished block(s) " if carry else "") +
+                   (f"and skip {len(res.dropped)} droppable " if res.dropped else "") +
+                   ". Needs your OK. Reply 'ok' to apply." + (" " + " ".join(res.attention) if res.attention else ""))
     return res
 
 

@@ -25,8 +25,11 @@ def in_quiet_hours(now, start, end):
     return now >= start or now < end
 
 
-def due_nudges(vault_path, date, now):
-    """Return list of (kind, message). `now` is minutes since midnight."""
+def due_nudges(vault_path, date, now, include_now=False):
+    """Return list of (kind, message). `now` is minutes since midnight.
+
+    include_now adds a 'now' nudge for the block in progress ("you should be doing X"); the
+    watcher uses it so a restart mid-block still tells you what you should be doing."""
     v = Vault(vault_path)
     if isinstance(now, str):
         now = parse_time(now)
@@ -42,7 +45,9 @@ def due_nudges(vault_path, date, now):
         if b.status != "planned":
             continue
         go = b.start - b.travel_buffer
-        if go - lead <= now < b.start and b.travel_buffer > 0:
+        if include_now and b.eff_start <= now < b.eff_end:
+            out.append(("now", f"Now: '{b.title}' until {fmt_time(b.eff_end)}" + (f" ({b.location})" if b.location else "") + "."))
+        elif go - lead <= now < b.start and b.travel_buffer > 0:
             out.append(("start-soon", f"Leave by {fmt_time(go)} for '{b.title}' at {fmt_time(b.start)}"
                         + (f" ({b.location})" if b.location else "") + "."))
         elif b.start - lead <= now < b.start:

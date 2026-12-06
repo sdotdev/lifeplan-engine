@@ -86,6 +86,12 @@ def weekly_review(vault_path, week_start, write=True):
         q, a = day.checkin()
         if q:
             checkins.append((day.date, q, a))
+    skips = {}
+    for day in days:
+        for b in day.blocks:
+            if b.status in ("skipped", "moved") and b.tier != "ANCHOR" and b.category != "meal":
+                skips[b.title] = skips.get(b.title, 0) + 1
+    often_skipped = sorted(((n, t) for t, n in skips.items() if n >= 2), reverse=True)
     iso = week_start.isocalendar()
     name = f"{iso[0]}-W{iso[1]:02d}"
     total = sum(cnt.values()) or 1
@@ -101,10 +107,12 @@ def weekly_review(vault_path, week_start, write=True):
         lines.append("| _no completed blocks yet_ | | | |")
     lines += ["", "## Biggest overruns", ""]
     lines += [f"- {t}" for _, t in sorted(overruns, reverse=True)[:5]] or ["- none"]
+    lines += ["", "## Often skipped or moved (2+ times: reschedule for real, or drop?)", ""]
+    lines += [f"- {t} ({n}x)" for n, t in often_skipped] or ["- none"]
     lines += ["", "## Re-plans this week", ""] + ([f"- {c}" for c in changes] or ["- none"])
     lines += ["", "## Check-ins", ""]
     lines += [f"- {d}: {q} -> {a or '(skipped)'}" for d, q, a in checkins] or ["- none"]
-    lines += ["", "## Reflection (one line, optional)", "", "- "]
+    lines += ["", "## Next week's one focus", "", "- ", "", "## Reflection (one line, optional)", "", "- "]
     text = "\n".join(lines) + "\n"
     path = v.p("weekly", f"{name}.md")
     if write:

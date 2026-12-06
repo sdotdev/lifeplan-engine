@@ -8,7 +8,7 @@ import sys
 
 from . import checkin as checkin_mod
 from . import ics as ics_mod
-from . import leakcheck, nudges as nudges_mod, planner, stats as stats_mod
+from . import leakcheck, nudges as nudges_mod, planner, stats as stats_mod, watch as watch_mod
 from .model import Day, Vault
 from .util import fmt_time, parse_time
 from .validate import has_errors, validate_vault
@@ -85,16 +85,36 @@ def cmd_nudges(argv):
     ap.add_argument("--date", default=None)
     ap.add_argument("--now", default=None, help="HH:MM (default: current time)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--dedupe", action="store_true", help="print each nudge only once (state in .lifeplan/state)")
     a = ap.parse_args(argv)
     date = dt.date.fromisoformat(a.date) if a.date else _today()
     now = parse_time(a.now) if a.now else _now()
     out = nudges_mod.due_nudges(a.vault, date, now)
+    if a.dedupe:
+        st = watch_mod.State(Vault(a.vault).root)
+        fresh = [(k, m) for k, m in out if not st.seen(date.isoformat(), k, m)]
+        for k, m in fresh:
+            st.mark(date.isoformat(), k, m)
+        st.save(date)
+        out = fresh
     if a.json:
         print(json.dumps([{"kind": k, "message": m} for k, m in out]))
     else:
         for k, m in out:
             print(f"[{k}] {m}")
     return 0
+
+
+def cmd_watch(argv):
+    ap = argparse.ArgumentParser(prog="watch", description="Fire nudges on time, once each (see lp/watch.py).")
+    ap.add_argument("vault")
+    ap.add_argument("--interval", type=int, default=30, help="seconds between checks")
+    ap.add_argument("--once", action="store_true", help="one check, then exit (for cron/timers)")
+    a = ap.parse_args(argv)
+    try:
+        return watch_mod.run(a.vault, a.interval, a.once) or 0
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_leak(argv):
@@ -157,7 +177,7 @@ def cmd_replan(argv):
 
 
 COMMANDS = {"validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
-            "leak-check": cmd_leak, "checkin": cmd_checkin, "replan": cmd_replan}
+            "leak-check": cmd_leak, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 
 def main(argv=None):
