@@ -62,6 +62,36 @@ class WatchTests(unittest.TestCase):
         got = json.loads(open(out).read())
         self.assertEqual(got["kind"], "start-soon")
 
+    def test_failed_delivery_is_retried_not_recorded(self):
+        v = fake_vault(DAY)
+
+        class Flaky(Collect):
+            ok = False
+
+            def send(self, kind, msg):
+                self.sent.append((kind, msg))
+                return self.ok
+        n = Flaky()
+        self.assertEqual(watch.tick(v, D, parse_time("15:45"), n), [])
+        n.ok = True
+        self.assertEqual(len(watch.tick(v, D, parse_time("15:46"), n)), 1)
+
+    def test_nonzero_command_exit_counts_as_failure(self):
+        v = fake_vault(DAY)
+        open(os.path.join(v, "config.md"), "w").write('---\nnotifier: command\nnotifier_command: "exit 3"\n---\n')
+        self.assertEqual(watch.tick(v, D, parse_time("15:45")), [])
+        self.assertEqual(watch.State(v).sent, {})
+
+    def test_concurrent_ticks_send_once(self):
+        import threading
+        v = fake_vault(DAY)
+        out = os.path.join(v, "out.log")
+        open(os.path.join(v, "config.md"), "w").write('---\nnotifier: command\nnotifier_command: "sleep 0.2; cat >> %s"\n---\n' % out)
+        ts = [threading.Thread(target=watch.tick, args=(v, D, parse_time("15:45"))) for _ in range(3)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(open(out).read().count("start-soon"), 1)
+
     def test_default_notifier_is_stdout(self):
         self.assertEqual(watch.Notifier(Vault(fake_vault())).mode, "stdout")
 

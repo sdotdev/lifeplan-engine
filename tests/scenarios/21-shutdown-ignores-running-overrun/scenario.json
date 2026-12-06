@@ -1,0 +1,24 @@
+{
+  "name": "21-shutdown-ignores-running-overrun",
+  "description": "A planned 19:00-21:00 Study block ran over (actual until 22:00) and is still in progress at the 21:15 shutdown: it must not be carried over.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "21:15",
+      "message": "wrap up my day",
+      "event": {
+        "type": "rollover"
+      },
+      "expect": {
+        "kind": "nochange",
+        "auto_apply": true
+      }
+    }
+  ],
+  "final": {
+    "statuses": {
+      "Study": "planned"
+    }
+  }
+}

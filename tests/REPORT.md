@@ -4,8 +4,8 @@
 
 | suite | result |
 |---|---|
-| unit tests | 71/71 passed |
-| scenarios | 20/20 passed (169 assertions) |
+| unit tests | 74/74 passed |
+| scenarios | 21/21 passed (173 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid |
 
@@ -201,4 +201,12 @@ At 21:15 three flexible blocks and a droppable were never logged. Shutdown propo
 - _step 1 [21:15] "wrap up my day" -> Shutdown: carry over 3 unfinished block(s) and skip 1 droppable . Needs your OK. Reply 'ok' to apply._
 
 11/11 assertions
+
+### PASS 21-shutdown-ignores-running-overrun
+
+A planned 19:00-21:00 Study block ran over (actual until 22:00) and is still in progress at the 21:15 shutdown: it must not be carried over.
+
+- _step 1 [21:15] "wrap up my day" -> Shutdown: nothing unfinished to carry over._
+
+4/4 assertions
 

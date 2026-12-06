@@ -91,11 +91,13 @@ def cmd_nudges(argv):
     now = parse_time(a.now) if a.now else _now()
     out = nudges_mod.due_nudges(a.vault, date, now)
     if a.dedupe:
-        st = watch_mod.State(Vault(a.vault).root)
-        fresh = [(k, m) for k, m in out if not st.seen(date.isoformat(), k, m)]
-        for k, m in fresh:
-            st.mark(date.isoformat(), k, m)
-        st.save(date)
+        root = Vault(a.vault).root
+        with watch_mod.locked(root):
+            st = watch_mod.State(root)
+            fresh = [(k, m) for k, m in out if not st.seen(date.isoformat(), k, m)]
+            for k, m in fresh:
+                st.mark(date.isoformat(), k, m)
+            st.save(date)
         out = fresh
     if a.json:
         print(json.dumps([{"kind": k, "message": m} for k, m in out]))

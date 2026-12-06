@@ -847,7 +847,7 @@ def _rollover(vault, work, res, date, now):
     day = work.day(date)
     carry = []
     for b in day.blocks:
-        if b.status != "planned" or b.end > now or b.category == "meal":
+        if b.status != "planned" or b.eff_end > now or b.category == "meal":  # eff_end: an overrun still in progress
             continue
         if b.tier == "ANCHOR":
             res.attention.append(f"'{b.title}' ({fmt_time(b.start)}) is still marked planned: tell me if it was done or skipped.")
