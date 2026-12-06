@@ -1,0 +1,50 @@
+{
+  "name": "19-nudges-respect-quiet-hours",
+  "description": "Nudges: leave-by reminder before Gym, overdue block, check-in; nothing during quiet hours.",
+  "kind": "nudges",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "15:45",
+      "expect": {
+        "contains": [
+          "Leave by 15:45 for 'Gym'"
+        ]
+      }
+    },
+    {
+      "now": "16:00",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "now": "23:00",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "now": "07:00",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "now": "20:10",
+      "expect": {
+        "contains": [
+          "Check-in (skippable)"
+        ]
+      }
+    },
+    {
+      "now": "21:15",
+      "expect": {
+        "contains": [
+          "'Study' (19:00-21:00) is still marked planned"
+        ]
+      }
+    }
+  ]
+}

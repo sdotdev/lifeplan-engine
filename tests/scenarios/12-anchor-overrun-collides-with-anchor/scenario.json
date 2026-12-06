@@ -1,0 +1,25 @@
+{
+  "name": "12-anchor-overrun-collides-with-anchor",
+  "description": "The meeting overrun collides with a dentist appointment (anchor). Anchors never move: wrap up on time (recommended) or skip the dentist.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:50",
+      "message": "the meeting is running 30 minutes over",
+      "event": {
+        "type": "extend",
+        "block": "Team meeting",
+        "minutes": 30
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "fits": false,
+        "options": 2,
+        "recommended_first": true,
+        "label_contains": "Wrap up"
+      }
+    }
+  ]
+}

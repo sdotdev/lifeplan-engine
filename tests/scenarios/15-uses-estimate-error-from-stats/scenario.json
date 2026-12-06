@@ -1,0 +1,25 @@
+{
+  "name": "15-uses-estimate-error-from-stats",
+  "description": "History says study blocks take 1.5x longer; a 60 min study item is planned as 90 min.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "14:00",
+      "message": "I need to revise chemistry for an hour",
+      "event": {
+        "type": "add",
+        "title": "Revise chemistry",
+        "duration": 60,
+        "category": "study"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "duration": {
+          "Revise chemistry": 90
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "name": "08-two-disruptions-one-day",
+  "description": "The meeting runs 45 over, then a 20 min call needs doing: both handled in sequence; the call goes in the gap that disturbs nothing.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:50",
+      "message": "meeting is running 45 over",
+      "event": {
+        "type": "extend",
+        "block": "Team meeting",
+        "minutes": 45
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "moved": {
+          "Reading": "14:45"
+        }
+      }
+    },
+    {
+      "now": "15:00",
+      "message": "I also have to call the bank, 20 minutes, sometime this afternoon",
+      "event": {
+        "type": "add",
+        "title": "Call bank",
+        "duration": 20,
+        "earliest": "15:00",
+        "category": "admin"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "added": {
+          "Call bank": "18:25-18:45"
+        },
+        "moved": {}
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Call bank": "18:25-18:45",
+      "Gym": "16:00-17:00",
+      "Dinner": "17:30-18:15",
+      "Study": "19:00-21:00"
+    }
+  }
+}

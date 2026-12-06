@@ -1,0 +1,35 @@
+{
+  "name": "01-meeting-runs-long-auto",
+  "description": "Team meeting runs 45 min over; the droppable Reading slides 15 min. Small shift, no anchors touched, so apply automatically.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:50",
+      "message": "my team meeting is running 45 minutes over",
+      "event": {
+        "type": "extend",
+        "block": "Team meeting",
+        "minutes": 45
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "fits": true,
+        "moved": {
+          "Reading": "14:45"
+        },
+        "dropped": []
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Reading": "14:45-15:45",
+      "Gym": "16:00-17:00"
+    },
+    "actual": {
+      "Team meeting": "13:00-14:45"
+    }
+  }
+}

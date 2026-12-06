@@ -1,0 +1,31 @@
+{
+  "name": "16-meeting-cancelled-fills-gap",
+  "description": "The team meeting is cancelled: recorded as skipped (times untouched) and the gap is filled from the inbox.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "12:30",
+      "message": "the team meeting got cancelled",
+      "event": {
+        "type": "cancel",
+        "block": "Team meeting"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "inbox_done": [
+          "Email landlord"
+        ]
+      }
+    }
+  ],
+  "final": {
+    "statuses": {
+      "Team meeting": "skipped"
+    },
+    "blocks": {
+      "Email landlord": "13:00-13:20"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "09-impossible-overload",
+  "description": "An 8h deliverable due tonight at 22:00 cannot fit. Say what has to give, offer two options, recommended first.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "16:00",
+      "message": "I have to submit a grant application tonight at 10pm, about 8 hours of work",
+      "event": {
+        "type": "add",
+        "title": "Grant application",
+        "duration": 480,
+        "category": "work",
+        "due": "2026-03-11 22:00"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "fits": false,
+        "options": 2,
+        "recommended_first": true
+      }
+    }
+  ]
+}

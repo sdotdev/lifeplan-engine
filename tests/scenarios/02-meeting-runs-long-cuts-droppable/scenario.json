@@ -1,0 +1,28 @@
+{
+  "name": "02-meeting-runs-long-cuts-droppable",
+  "description": "Meeting runs 90 min over. Reading (droppable) no longer fits anywhere before bed, so it is cut. Cutting a block needs approval.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "13:50",
+      "message": "the meeting is going to run another hour and a half",
+      "event": {
+        "type": "extend",
+        "block": "Team meeting",
+        "minutes": 90
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": false,
+        "fits": true,
+        "dropped": [
+          "Reading"
+        ],
+        "reasons_contain": [
+          "cuts"
+        ]
+      }
+    }
+  ]
+}
