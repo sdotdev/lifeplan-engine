@@ -11,7 +11,7 @@ from . import ics as ics_mod
 from . import leakcheck, nudges as nudges_mod, planner, stats as stats_mod, watch as watch_mod
 from .model import Day, Vault
 from .util import fmt_time, parse_time
-from .validate import has_errors, validate_vault
+from .validate import has_errors, validate_commitments, validate_vault
 
 
 def _today():
@@ -29,6 +29,9 @@ def cmd_validate(argv):
     ap.add_argument("--date", action="append", help="only this YYYY-MM-DD (repeatable)")
     ap.add_argument("--previous", help="previous version of the note (for the anchors-unmoved check)")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")
+    ap.add_argument("--commitments", action="store_true", help="also lint commitments.md over the next --horizon days")
+    ap.add_argument("--from", dest="start", help="first day for the commitments lint (default: today)")
+    ap.add_argument("--horizon", type=int, default=400)
     a = ap.parse_args(argv)
     res = validate_vault(a.vault, a.date, a.previous)
     bad = 0
@@ -41,6 +44,14 @@ def cmd_validate(argv):
     if not res:
         print("no daily notes found")
     print(f"{len(res)} note(s) checked, {bad} with errors")
+    if a.commitments:
+        start = dt.date.fromisoformat(a.start) if a.start else _today()
+        iss = validate_commitments(a.vault, start, a.horizon)
+        errs = [i for i in iss if i.level == "error" or (a.strict and i.level == "warn")]
+        print(f"{'FAIL' if errs else 'ok  '} commitments.md ({a.horizon} days from {start})")
+        for i in iss:
+            print("   ", i)
+        bad += bool(errs)
     return 1 if bad else 0
 
 
@@ -119,6 +130,26 @@ def cmd_watch(argv):
         return 0
 
 
+def cmd_generate(argv):
+    ap = argparse.ArgumentParser(prog="generate", description="Show or write day notes built from commitments.md.")
+    ap.add_argument("vault")
+    ap.add_argument("--date", default=None, help="first day (default: today)")
+    ap.add_argument("--days", type=int, default=1)
+    ap.add_argument("--write", action="store_true", help="write notes that do not exist yet (never overwrites)")
+    a = ap.parse_args(argv)
+    v = Vault(a.vault)
+    d0 = dt.date.fromisoformat(a.date) if a.date else _today()
+    for n in range(a.days):
+        d = d0 + dt.timedelta(days=n)
+        exists = v.has_day(d)
+        day = v.load_day(d)
+        names = ", ".join(f"{fmt_time(b.start)}-{fmt_time(b.end)} {b.title}" for b in sorted(day.blocks, key=lambda b: b.start)) or "(nothing)"
+        print(f"{d} {dt.date.strftime(d, '%a')}{' [exists]' if exists else ''}: {names}")
+        if a.write and not exists:
+            day.save(v.day_path(d))
+    return 0
+
+
 def cmd_leak(argv):
     ap = argparse.ArgumentParser(prog="leak-check")
     ap.add_argument("root", nargs="?", default=".")
@@ -179,7 +210,7 @@ def cmd_replan(argv):
 
 
 COMMANDS = {"validate": cmd_validate, "ics": cmd_ics, "stats": cmd_stats, "nudges": cmd_nudges,
-            "leak-check": cmd_leak, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
+            "leak-check": cmd_leak, "generate": cmd_generate, "watch": cmd_watch, "checkin": cmd_checkin, "replan": cmd_replan}
 
 
 def main(argv=None):

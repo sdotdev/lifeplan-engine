@@ -29,8 +29,52 @@ meals: breakfast, lunch, dinner
 Values starting with `TODO` mean "not filled in yet": use defaults and run onboarding.
 
 ## commitments.md
-One recurring item per line: `- <days> <HH:MM>-<HH:MM> | <title> | key=value ...`
-`<days>` = `Mon,Wed,Fri`, `Weekdays`, `Weekends` or `Daily`. Default tier is ANCHOR.
+One recurring commitment per line. Only lines starting with `- ` count; prose, headings and code fences are ignored.
+```
+- <days> <windows> | <Title> | key=value | key=value ...
+```
+- **days**: `Mon,Wed` · `Mon-Fri` (wraps: `Fri-Mon`) · `Weekdays` · `Weekends` · `Daily`. Omit it when you use `on=`, `every=` or `monthday=`.
+- **windows**: `08:15-09:45`, or several for the same commitment: `08:00-09:00,18:00-19:00` (one block each), or `any` for a flexible habit (below).
+- Default tier is ANCHOR. Other keys: `tier`, `location`, `travel`, `travel_buffer`, `category`, `with`, `note`.
+
+### Schedule keys (every key present must hold)
+| key | meaning | example |
+|---|---|---|
+| `nth` | which occurrence of that weekday in the month; `-1` = last | `Sun ... nth=1,3` |
+| `weeks` | ISO week parity | `weeks=odd` |
+| `every` + `anchor` | every N weeks (`2w`) or days (`3d`) counted from the anchor date | `every=2w anchor=2026-03-05` |
+| `monthday` | day(s) of the month, `last` allowed | `monthday=1,15` |
+| `on` | specific dates or ranges (`A..B`) | `on=2026-03-14,2026-04-01..2026-04-03` |
+| `from` / `until` | active period, inclusive | `from=2026-03-02 until=2026-06-30` |
+| `except` | skip dates or ranges | `except=2026-04-07,2026-05-01..2026-05-05` |
+| `unless` | does not apply on days when the named commitment applies (`;` for several) | `unless=Training` |
+
+`unless` is how one commitment *replaces* another: "training on the 1st and 3rd Sundays, otherwise church" is
+```
+- Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
+- Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
+```
+### Travel
+`travel=10` means 10 minutes each way between `home_location` and the commitment's `location` (learned for the whole
+vault, unless `profile.md` lists that pair). A generated block's `travel_buffer` comes from `travel_buffer=`, else from the
+travel time from the previous located block, so it never has to be typed.
+### Closed periods
+`- off 2026-12-20..2027-01-05 | Winter break | applies=Lecture;Seminar` cancels the named commitments (all of them if
+`applies=` is left out) for those dates. Use it for holidays, reading weeks, travel, leave.
+### Habits (flexible recurring things)
+`- Mon,Wed,Fri any | Gym | duration=60 | window=16:00-20:00 | location=Gym | tier=FLEXIBLE` is placed in free time inside
+the window on the days it applies, around anchors and with travel. It is a normal FLEXIBLE block afterwards.
+### Recipes
+- **Move one occurrence**: `except=DATE` on the recurring line, plus a one-off `- 10:00-11:30 | Lecture | on=DATE`.
+- **Term dates**: `from=` / `until=` on each course; `off` lines for breaks.
+- **Alternating weeks**: two lines, `weeks=odd` and `weeks=even`, or `every=2w` with an anchor.
+- **Something I can't express**: never hand-copy it into each daily note. Say so, use `on=` lines for the dates you know, and tell the
+  user an engine feature is missing so they can request it.
+
+### Check it
+`python3 engine/scripts/validate.py VAULT --commitments` reads the file and generates every day for the next 400 days, reporting syntax
+errors, `unless` typos/loops, rules that never apply, overlaps (with the dates they happen on), travel gaps, and hours outside waking time.
+`python3 engine/scripts/lifeplan.py generate VAULT --date D --days N [--write]` shows (or writes, never overwriting) the generated days.
 
 ## inbox.md
 `- [ ] Title | duration=45 | category=errand | location=Shop | due=2026-03-12`

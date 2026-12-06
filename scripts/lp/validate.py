@@ -119,3 +119,34 @@ def validate_vault(vault_path, dates=None, previous_path=None):
 
 def has_errors(issues):
     return any(i.level == "error" for i in issues)
+
+
+def validate_commitments(vault_path, start=None, horizon=400):
+    """Lint commitments.md: syntax, unless= targets/loops, and what it generates over the next
+    `horizon` days (overlaps, travel gaps, hours outside waking time). Returns [Issue]."""
+    import datetime as dt
+    v = Vault(vault_path)
+    issues = [Issue("error", "commitment-syntax", f"commitments.md line {ln}: {msg}" if ln else f"commitments.md: {msg}")
+              for ln, msg in v.commitment_errors]
+    start = start or dt.date.today()
+    seen, applies = {}, {c.title: 0 for c in v.commitments}
+    for n in range(horizon):
+        d = start + dt.timedelta(days=n)
+        for c in v.commitments_on(d):
+            applies[c.title] = applies.get(c.title, 0) + 1
+        day = v.generate_day(d)
+        for i in validate_day(day, v.profile):
+            if i.level == "error":
+                seen.setdefault((i.code, i.msg), []).append(d)
+        for c in v.commitments_on(d):
+            if c.kind == "habit" and not any(b.title == c.title for b in day.blocks):
+                seen.setdefault(("habit-unplaced", f"habit '{c.title}' found no free slot"), []).append(d)
+    for (code, msg), dates in seen.items():
+        lvl = "warn" if code == "habit-unplaced" else "error"
+        hint = " Add unless=<Title> to one of them if one should replace the other." if code == "overlap" else ""
+        shown = ", ".join(x.isoformat() for x in dates[:3]) + (f" (+{len(dates) - 3} more)" if len(dates) > 3 else "")
+        issues.append(Issue(lvl, f"commitments-{code}", f"{msg} on {len(dates)} day(s): {shown}.{hint}"))
+    for title, n in applies.items():
+        if n == 0:
+            issues.append(Issue("warn", "commitment-never", f"'{title}' never applies in the next {horizon} days (check nth/weeks/from/until/except)"))
+    return issues

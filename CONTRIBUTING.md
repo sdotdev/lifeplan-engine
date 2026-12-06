@@ -27,7 +27,7 @@ Events: `extend`, `add`, `free_time`, `cancel`, `sick` (see `planner.replan` doc
 Derive expectations from the **rules**, not from what the code currently prints. The runner also validates every resulting plan
 (and every option), including that anchors did not move.
 
-Scenario kinds: `replan` (default), `checkin`, `nudges`.
+Scenario kinds: `replan` (default), `checkin`, `nudges`, `commitments` (steps are `{date, expect: {blocks: {title: "HH:MM-HH:MM"}, travel_buffer}}`; the runner generates each day from `commitments.md`, validates it, and lints the file).
 
 ## Bring a real disruption back as a scenario (from a private vault)
 1. Copy the day note from before the bad re-plan; replace every title, place and person with fictional ones; keep the times and tiers.

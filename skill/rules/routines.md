@@ -5,7 +5,7 @@ Three light touchpoints. Each is optional and skippable; none asks more than the
 
 ## Morning: "plan my day"
 1. Read `profile.md`, `commitments.md`, `inbox.md`, `stats.md`, yesterday's note, and last week's review.
-2. If today's note does not exist, generate it from `commitments.md` (anchors), then add FLEXIBLE blocks for meals, habits
+2. If today's note does not exist, generate it from `commitments.md` (`scripts/lifeplan.py generate VAULT --write`: anchors and habits, with recurrence rules applied), then add FLEXIBLE blocks for meals, habits
    and inbox items that are due soon. Use learned estimate multipliers.
 3. If the latest weekly review has a **one focus** for the week, protect one FLEXIBLE block for it in the user's `energy_peak` window.
 4. Validate, then reply with the day in at most 8 lines, anchors first. Mention anything due within 2 days.

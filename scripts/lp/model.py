@@ -4,6 +4,8 @@ import datetime as dt
 import os
 import re
 
+from .recurrence import (Commitment, WEEKDAYS, applies_on, find_cycles,
+                         parse_commitments, parse_days)
 from .util import (DAY, fmt_time, is_todo, parse_time, parse_yaml,
                    split_frontmatter)
 
@@ -13,7 +15,6 @@ ACTIVE = ("planned", "done")  # statuses that occupy time
 FIELD_ORDER = ("tier", "travel_buffer", "status", "location", "category",
                "with", "actual", "note")
 BLOCK_RE = re.compile(r"^- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
-WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 class Block:
@@ -290,26 +291,6 @@ class Profile:
         return d if isinstance(d, int) else self.DEFAULTS["default_travel_minutes"]
 
 
-class Commitment:
-    def __init__(self, days, start, end, title, kv):
-        self.days, self.start, self.end, self.title, self.kv = days, start, end, title, kv
-
-    def applies(self, date):
-        return WEEKDAYS[date.weekday()] in self.days
-
-
-def parse_days(spec):
-    spec = spec.strip()
-    low = spec.lower()
-    if low == "daily":
-        return set(WEEKDAYS)
-    if low == "weekdays":
-        return set(WEEKDAYS[:5])
-    if low == "weekends":
-        return set(WEEKDAYS[5:])
-    return {d.strip()[:3].title() for d in spec.split(",") if d.strip()}
-
-
 class InboxItem:
     def __init__(self, title, kv, done=False, line=""):
         self.title, self.kv, self.done, self.line = title, kv, done, line
@@ -355,21 +336,27 @@ class Vault:
 
     # --- commitments / inbox --------------------------------------------
     def _load_commitments(self):
-        path, out = self.p("commitments.md"), []
+        path = self.p("commitments.md")
+        self.offs, self.commitment_errors = [], []
         if not os.path.exists(path):
-            return out
+            return []
         with open(path, encoding="utf-8") as f:
-            for ln in f.read().split("\n"):
-                m = re.match(r"^- ([A-Za-z,\s]+?) (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$", ln.strip())
-                if not m:
-                    continue
-                segs = [s.strip() for s in m.group(4).split(" | ")]
-                if segs[0].upper().startswith("TODO"):
-                    continue  # unfilled template line
-                kv = dict(s.split("=", 1) for s in segs[1:] if "=" in s)
-                out.append(Commitment(parse_days(m.group(1)), parse_time(m.group(2)),
-                                      parse_time(m.group(3)), segs[0], kv))
+            out, self.offs, self.commitment_errors = parse_commitments(f.read())
+        for cyc in find_cycles(out):
+            self.commitment_errors.append((0, "unless= forms a loop: " + " -> ".join(cyc)))
+        # `travel=10` on a commitment means 10 minutes each way between home and its location
+        tm = self.profile.fm.get("travel_minutes")
+        if not isinstance(tm, dict):
+            tm = {}
+            self.profile.fm["travel_minutes"] = tm
+        for c in out:
+            loc, tv = c.kv.get("location", ""), c.kv.get("travel", "")
+            if loc and tv.isdigit() and loc != self.profile.home:
+                tm.setdefault(f"{self.profile.home}~{loc}", int(tv))
         return out
+
+    def commitments_on(self, date):
+        return [c for c in self.commitments if applies_on(c, date, self.commitments, self.offs)]
 
     def _load_inbox(self):
         path, out = self.p("inbox.md"), []
@@ -412,15 +399,43 @@ class Vault:
         return self.generate_day(date)
 
     def generate_day(self, date):
-        """A fresh day built from recurring commitments (all ANCHOR unless set)."""
+        """A fresh day built from recurring commitments (ANCHOR unless tier says otherwise);
+        habits ('any' windows) are then placed in free time."""
+        from .planner import find_slot, occupancy, fix_travel_buffers  # local import: planner imports model
         d = Day(date)
-        blocks = []
-        for c in self.commitments:
-            if c.applies(date):
-                kv = dict(c.kv)
-                tier = kv.pop("tier", "ANCHOR")
-                tb = int(kv.pop("travel_buffer", 0) or 0)
-                blocks.append(Block(c.start, c.end, c.title, tier, tb, "planned", **kv))
+        blocks, habits = [], []
+        for c in self.commitments_on(date):
+            kv = dict(c.kv)
+            for k in ("unless", "nth", "weeks", "every", "anchor", "monthday", "on", "from", "until", "except",
+                      "window", "duration", "travel"):
+                kv.pop(k, None)
+            tier = kv.pop("tier", "ANCHOR")
+            explicit = "travel_buffer" in kv
+            tb = int(kv.pop("travel_buffer", 0) or 0)
+            if c.kind == "habit":
+                habits.append((c, tier if "tier" in c.kv else "FLEXIBLE", kv))
+                continue
+            for s_, e_ in c.windows:
+                b = Block(s_, e_, c.title, tier, tb, "planned", **kv)
+                b._explicit_buffer = explicit
+                blocks.append(b)
+        # anchors without an explicit buffer get the travel time from the previous located block
+        prev = self.profile.home
+        for b in sorted(blocks, key=lambda b: b.start):
+            if b.location:
+                if b.location != prev and not getattr(b, "_explicit_buffer", False):
+                    b.travel_buffer = self.profile.travel(prev, b.location)
+                prev = b.location
+        for c, tier, kv in habits:
+            lo, hi = c.windows[0]
+            dur = int(c.kv["duration"])
+            kv = {k: v for k, v in kv.items() if k != "tier"}
+            kv.pop("travel_buffer", None)
+            t = find_slot(self.profile, occupancy(self.profile, blocks), dur, lo, min(hi, self.profile.sleep),
+                          kv.get("location", ""))
+            if t is not None:
+                blocks.append(Block(t, t + dur, c.title, tier, 0, "planned", **kv))
+        fix_travel_buffers(self.profile, blocks, 0)
         d.set_blocks(blocks)
         d.path = self.day_path(date)
         return d

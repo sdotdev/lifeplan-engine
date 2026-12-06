@@ -45,16 +45,26 @@ the repo checked out next to it (or as a submodule; see below). Other agents: po
 5. In Obsidian, exclude `engine/` (Settings -> Files and links -> Excluded files) so rules and tests do not clutter your vault.
 6. Validate any time: `python3 engine/scripts/validate.py .`
 
+## Recurring commitments
+`commitments.md` understands weekdays, `nth` weekday of the month (1st/3rd Sunday, last Friday), alternating weeks, every N days/weeks
+from an anchor, month days, specific dates and ranges, active periods, exceptions, several time windows, "unless" (one commitment
+replaces another), closed periods (holidays), flexible habits, and travel time each way. Example, one line each:
+```
+- Sun 08:15-09:45 | Training | nth=1,3 | location=Training | travel=10
+- Sun 09:00-10:00 | Church | unless=Training | location=Church | travel=5
+```
+`validate.py VAULT --commitments` lints the file by generating the next 400 days. Syntax: `skill/rules/vault-model.md`.
+
 ## Scripts (all take a vault path)
 | script | what it does |
 |---|---|
-| `validate.py VAULT [--date D] [--previous FILE] [--strict]` | checks notes: overlaps, sleep window, waking hours, travel buffers, tiers/status, anchors unmoved vs previous version (auto-found in `.lifeplan/history/`). Exit 1 on errors. |
+| `validate.py VAULT [--date D] [--previous FILE] [--strict] [--commitments]` | checks notes: overlaps, sleep window, waking hours, travel buffers, tiers/status, anchors unmoved vs previous version (auto-found in `.lifeplan/history/`). Exit 1 on errors. |
 | `ics_export.py VAULT [-o out.ics] [--date D]` | RFC 5545 calendar with an alarm per block (lead from `nudge_lead_minutes`) and travel events. Subscribe/import on your phone. |
 | `stats.py VAULT [--write] [--weekly MONDAY]` | planned-vs-actual error per category; `--write` updates `stats.md`; `--weekly` writes `weekly/YYYY-Www.md`. |
 | `nudges.py VAULT [--date D] [--now HH:MM] [--json] [--dedupe]` | prints nudges due *now*: leave-by/starting soon, overdue block, unanswered check-in. Silent in quiet hours. `--dedupe` prints each only once. |
 | `watch.py VAULT [--interval S] [--once]` | fires nudges on time, once each, through the configured notifier. |
 | `leak-check [ROOT] [--profile PRIVATE/profile.md]` | fails on emails, phone numbers, street addresses, and any personal value from a private profile. Pre-commit hook in `hooks/`. |
-| `lifeplan.py replan\|checkin ...` | reference replanner and check-in picker (the rules as code). |
+| `lifeplan.py generate\|replan\|checkin ...` | reference replanner and check-in picker (the rules as code). |
 
 ## Proactive layer: the watcher and notifiers
 `scripts/watch.py VAULT` is a small standard-library watcher (idea borrowed from file-watcher planners: the filesystem is the API).
