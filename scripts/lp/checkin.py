@@ -4,7 +4,7 @@ import datetime as dt
 from .model import Vault
 
 
-def pick(vault, date):
+def pick(vault, date, mark=False):
     """Return a question string, or None. Never more than one per day."""
     v = vault if isinstance(vault, Vault) else Vault(vault)
     if v.has_day(date):
@@ -29,7 +29,7 @@ def pick(vault, date):
             q += " (If you like: what got in the way? interrupted / underestimated / started late / tired / other)"
         return q
     from . import coach
-    cq = coach.checkin_question(v, date)
+    cq = coach.checkin_question(v, date, mark=mark)
     if cq:
         return cq
     # 2) planned blocks never marked done
@@ -45,7 +45,7 @@ def pick(vault, date):
 
 def write_question(vault_path, date):
     v = Vault(vault_path)
-    q = pick(v, date)
+    q = pick(v, date, mark=True)
     if not q:
         return None
     day = v.load_day(date)

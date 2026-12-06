@@ -101,6 +101,19 @@ class DeferredTests(unittest.TestCase):
         self.assertIsNone(C.checkin_question(vault(slipping(), coaching="off"), TODAY))
 
 
+class CheckinLimitTests(unittest.TestCase):
+    def test_daily_checkin_obeys_the_same_anti_nag_limits(self):
+        from lp import checkin
+        v = vault(slipping(10))
+        qs = []
+        for k in range(7):
+            q = checkin.write_question(v.root, TODAY + dt.timedelta(days=k))
+            qs.append(bool(q and "keeps slipping" in q))
+        self.assertEqual(qs, [True] + [False] * 6)                    # once, then nothing for a week
+        (key,) = [n.key for n in C.detect(v, TODAY) if n.pattern == "deferred"]
+        self.assertEqual(C._ladder(Vault(v.root))[key]["n"], 1)       # and it was counted toward the 3-mention limit
+
+
 class OtherPatternTests(unittest.TestCase):
     def test_important_things_slip_more_than_easy_ones(self):
         days = {}

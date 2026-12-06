@@ -222,6 +222,26 @@ class OverrunTests(unittest.TestCase):
         self.assertEqual(Vault(p).multiplier("study"), r.action["value"])
 
 
+class ReviewFindingTests(unittest.TestCase):
+    def test_a_padding_stuck_at_the_cap_is_never_reported_as_working(self):
+        p = mkvault(study_over)
+        open(os.path.join(p, "learning", "choices.md"), "w").write(
+            "---\ntype: learning-choices\n---\n\n- accept 3f2a91 | key=overrun:study | on=2026-02-01 | kind=pad | category=study | value=2\n") if os.makedirs(os.path.join(p, "learning"), exist_ok=True) is None else None
+        for d in days_back(14):
+            open(os.path.join(p, "daily", f"{d}.md"), "w").write(note(blk("09:00", "11:00", "Chapter work", "study", actual="09:00-12:30"), date=d.isoformat()))
+        ins = ids_of(p)
+        self.assertNotIn("working:overrun:study", ins)
+        self.assertIn("stuck:overrun:study", ins)
+        self.assertIn("Padding cannot fix", ins["stuck:overrun:study"].advice)
+
+    def test_best_time_with_a_zero_scoring_runner_up_does_not_crash(self):
+        def day(d):
+            return [blk("09:00", "10:00", "Deep work", "study", status="skipped"), blk("15:00", "16:00", "Late work", "study", actual="15:00-15:58")]
+        ins = ids_of(mkvault(day, n=14))
+        self.assertIn("besttime:afternoon", ins)
+        self.assertTrue(ins["besttime:afternoon"].score > 0)
+
+
 class WhyAndTimeTests(unittest.TestCase):
     def test_overrun_drivers_name_the_context(self):
         def day(d):

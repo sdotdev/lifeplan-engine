@@ -457,12 +457,29 @@ def overview_lines(vault, today=None):
     return [f"💭 {n.text} Options are in your weekly review (`scripts/lifeplan coach`)." for n in items]
 
 
-def checkin_question(vault, date):
-    """A single check-in question about the strongest slipping task, or None."""
+def _record(vault, nudges, today):
+    st = L._state(vault.root)
+    lad = st.setdefault("coach", {})
+    for n in nudges:
+        e = lad.setdefault(n.key, {"n": 0})
+        e["n"], e["last"] = e.get("n", 0) + 1, today.isoformat()
+    L._save_state(vault.root, st)
+
+
+def checkin_question(vault, date, mark=False):
+    """A single check-in question about the strongest slipping task, or None. It obeys the same limits as every other
+    surface (7 days apart, 3 mentions, weekly cap, snooze/dismiss); with mark=True the mention is recorded."""
+    cs = CoachSettings(vault)
+    lad = _ladder(vault)
+    recent = sum(1 for e in lad.values() if e.get("last") and 0 <= (date - dt.date.fromisoformat(e["last"])).days < 7)
+    if recent >= cs.cap:
+        return None
     for n in detect(vault, date):
-        if n.pattern == "deferred" and _eligible(n, _ladder(vault), date, honour_gap=False):
+        if n.pattern == "deferred" and _eligible(n, lad, date, honour_gap=True):
             m = re.match(r"'(.*?)' has slipped", n.text)
             if m:
+                if mark:
+                    _record(vault, [n], date)
                 return f"'{m.group(1)}' keeps slipping. What is the smallest first step, or should it come off the list?"
     return None
 

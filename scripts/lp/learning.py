@@ -434,14 +434,20 @@ def ins_review(rows, cfg, effects, today):
                                f"Even with the x{pad:g} padding, '{cat}' blocks still run over (middle value +{round((med - 1) * 100)}% beyond the padded plan).",
                                rs, len(rs), ["durations"], {"type": "pad", "category": cat, "value": new, "choice_key": f"overrun:{cat}"},
                                f"Raise the padding to x{new:g}?", score=(med - 1) * len(rs)))
+        elif med > 1.15:        # cannot raise it further (x2 cap): say so instead of claiming success
+            out.append(Insight(f"stuck:overrun:{cat}", "review",
+                               f"'{cat}' blocks still run over even with the maximum x{pad:g} padding (middle value +{round((med - 1) * 100)}% beyond the padded plan).",
+                               rs, len(rs), ["durations"], None,
+                               "Padding cannot fix this one. Try splitting these tasks, defining done before you start, or looking at what keeps interrupting them.",
+                               score=(med - 1) * len(rs), advisory=True))
         elif med < 0.85 and pad - new >= 0.1:
             out.append(Insight(f"review:overrun:{cat}", "review",
                                f"With the x{pad:g} padding, '{cat}' blocks now finish early (middle value {round((1 - med) * 100)}% under).",
                                rs, len(rs), ["durations"], {"type": "pad", "category": cat, "value": new, "choice_key": f"overrun:{cat}"},
                                f"Lower the padding to x{new:g}?", score=(1 - med) * len(rs)))
-        else:
+        elif 0.85 <= med <= 1.15:
             out.append(Insight(f"working:overrun:{cat}", "working",
-                               f"The x{pad:g} padding for '{cat}' is working: blocks finish within about 10% of plan (n={len(rs)}).",
+                               f"The x{pad:g} padding for '{cat}' is working: blocks finish within about 15% of plan (n={len(rs)}).",
                                rs, len(rs), ["durations"], None, "", advisory=True))
     return out
 
@@ -556,7 +562,7 @@ def ins_best_time(rows, cfg, effects, vault):
                         score=0, advisory=True)] if not effects.best else []
     return [Insight(f"besttime:{best}", "best_time", text, allrows, len(allrows), ["outcomes", "timing"], action,
                     f"Prefer {_band_window(best)} for new demanding items" + (f" and keep {action['low']} for lighter things" if action.get("low") else "") +
-                    ", learned from what actually got done (instead of the default guess).", score=(b[0] / s2[0] - 1) * len(allrows) * 3)]
+                    ", learned from what actually got done (instead of the default guess).", score=min(b[0] / max(s2[0], 0.05) - 1, 3.0) * len(allrows) * 3)]
 
 
 def ins_skips(rows, cfg, effects):
