@@ -96,6 +96,8 @@ def _heads_up(vault, day, date):
             out.append(f"⚠️ {i.msg}")
         elif i.code in ("no-break", "heavy-day", "overbooked", "low-downtime", "late-work"):
             out.append(f"🌿 {i.msg}".split(" `wellbeing")[0])
+        elif i.code in ("deadline", "deadline-today"):
+            out.insert(0, f"⏰ {i.msg}")
     return out[:3]
 
 

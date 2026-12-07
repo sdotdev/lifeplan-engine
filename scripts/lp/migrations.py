@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -239,6 +239,13 @@ def _m9(c):
             "set `sync: git` in config.md, then run `scripts/lifeplan sync` after planning. See engine/skill/rules/sync.md and the vault's MOBILE.md."]
 
 
+def _m10(c):
+    """Hard deadlines on blocks (`due=`). Nothing to change in the vault: it only acts on blocks that carry `due=`."""
+    return ["New: a planned block can carry a hard deadline, e.g. `- 10:00-11:00 | Renew passport | due=2026-12-12`. "
+            "Its day is only the plan: rescheduling and carry-over move it freely but never past `due`, "
+            "a block planned after its deadline is flagged, and a task that keeps slipping toward its deadline is raised sooner. Nothing changes unless you add `due=`."]
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
@@ -248,6 +255,7 @@ MIGRATIONS = {
     7: ("A calmer calendar and a Today overview", _m7),
     8: ("Learning and coaching", _m8),
     9: ("Phone sync over git", _m9),
+    10: ("Hard deadlines on blocks", _m10),
 }
 
 

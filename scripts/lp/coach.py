@@ -120,7 +120,9 @@ def _slips(vault, today):
         for b in day.blocks:
             if b.tier == "ANCHOR" or b.category.lower() in SKIP_CATS or b.extra.get("goal") or b.category == "goal":
                 continue
-            e = by.setdefault(_norm(b.title), {"title": b.title, "slipped": set(), "done": set()})
+            e = by.setdefault(_norm(b.title), {"title": b.title, "slipped": set(), "done": set(), "due": None})
+            if b.due:
+                e["due"] = b.due[0]
             if b.status in ("moved", "skipped") or (b.status == "planned" and d < today):
                 e["slipped"].add(d)
             elif b.status == "done":
@@ -132,11 +134,17 @@ def det_deferred(vault, today, ladder):
     out = []
     for key, e in _slips(vault, today).items():
         sl = sorted(e["slipped"])
-        if len(sl) < 3 or any(d >= sl[0] for d in e["done"]):
+        due = e.get("due")
+        close = due is not None and due <= today + dt.timedelta(days=3)   # a hard deadline lowers the bar: 2 slips are enough
+        if len(sl) < (2 if close else 3) or any(d >= sl[0] for d in e["done"]):
             continue
         n = ladder.get(f"deferred:{_thash(e['title'])}", {}).get("n", 0)
         first, days = sl[0], (today - sl[0]).days
         text = f"'{e['title']}' has slipped on {len(sl)} different days and has not been done since it first slipped {_ago(today, first)}."
+        if due is not None:
+            left = (due - today).days
+            text += (f" It has a hard deadline of {due.strftime('%a %d %b')} and that has passed." if left < 0 else
+                     f" It has a hard deadline of {due.strftime('%a %d %b')} ({'today' if left == 0 else 'in ' + str(left) + ' day' + ('s' if left != 1 else '')}): after that it cannot slip again.")
         if n == 0:
             opts = ["name the very first 10-minute step and I will plan only that step",
                     "pick a fixed time and I will protect it",

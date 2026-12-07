@@ -149,7 +149,7 @@ def fix_travel_buffers(profile, blocks, now=0):
 
 
 def _mk_block(item, start):
-    extra = {k: item[k] for k in ("priority", "energy", "after", "return_buffer", "buffer_after") if item.get(k) not in (None, "")}
+    extra = {k: item[k] for k in ("priority", "energy", "after", "return_buffer", "buffer_after", "due") if item.get(k) not in (None, "")}
     return Block(start, start + item["duration"], item["title"], item.get("tier", "FLEXIBLE"), 0, "planned",
                  location=_item_loc(item), category=item.get("category", ""),
                  **{"with": item.get("with", ""), "note": item.get("note", ""), **extra})
@@ -325,16 +325,20 @@ def spill(vault, work, items, after, due=None, horizon=HORIZON_DAYS):
     placed, unplaced = [], list(items)
     for n in range(1, horizon + 1):
         d = after + dt.timedelta(days=n)
-        if due and d > due[0]:
+        if not unplaced:
             break
         day = work.day(d)
         remaining = []
         for it in unplaced:
+            idue = _parse_due(it.get("due")) or due   # an item's own hard deadline wins over the group's
+            if idue and d > idue[0]:
+                remaining.append(it)   # past its deadline: never placed here, the caller flags it
+                continue
             prof_d = vault.profile_for(d, day)
             occ = occupancy(prof_d, day.blocks)
             up = prof_d.sleep
-            if due and d == due[0] and due[1] is not None:
-                up = min(up, due[1])
+            if idue and d == idue[0] and idue[1] is not None:
+                up = min(up, idue[1])
             t = find_slot_item(prof_d, occ, it, prof_d.wake + prof_d.morning_buffer, up)
             if t is None:
                 remaining.append(it)
@@ -374,7 +378,8 @@ class Work:
 
 def block_to_item(b):
     return {"title": b.title, "duration": b.duration, "tier": b.tier if b.tier != "ANCHOR" else "FLEXIBLE",
-            "category": b.category, "location": b.location, "with": b.with_, "note": "moved from another day"}
+            "category": b.category, "location": b.location, "with": b.with_, "note": "moved from another day",
+            **({"due": b.extra["due"]} if b.extra.get("due") else {})}
 
 
 # ---------------------------------------------------------------- events
@@ -649,6 +654,8 @@ def _inbox_item_from(it, note):
     kv = {"duration": it["duration"]}
     if it.get("category"):
         kv["category"] = it["category"]
+    if it.get("due"):
+        kv["due"] = it["due"]
     kv["note"] = note
     return InboxItem(it["title"], kv)
 
@@ -994,8 +1001,13 @@ def _rollover(vault, work, res, date, now):
         res.deferred.append((i["title"], d))
         res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: carried over to {d.isoformat()} {fmt_time(t)}.")
     for i in un:
-        res.inbox_add.append(_inbox_item_from(i, "carried over; no room soon"))
-        res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: sent to the inbox (no room soon).")
+        if i.get("due"):
+            res.inbox_add.append(_inbox_item_from(i, "carried over; AT RISK: no room before its deadline"))
+            res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: sent to the inbox, AT RISK (no room before its deadline {i['due']}).")
+            res.attention.append(f"AT RISK: '{i['title']}' has a hard deadline ({i['due']}) and there is no room before it. Make room, split it, or tell me it can slip.")
+        else:
+            res.inbox_add.append(_inbox_item_from(i, "carried over; no room soon"))
+            res.changes.append(f"{fmt_time(now)} '{i['title']}' not done: sent to the inbox (no room soon).")
     if not carry and not res.dropped:
         res.kind, res.auto_apply = "nochange", True
         res.summary = "Shutdown: nothing unfinished to carry over." + (" " + " ".join(res.attention) if res.attention else "")
