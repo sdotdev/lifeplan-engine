@@ -5,6 +5,14 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 10 - 2026-12-07 - Hard deadlines on blocks: do it today, but never later than `due`
+- A block in a daily note takes `due=YYYY-MM-DD` or `due=YYYY-MM-DD HH:MM`, like an inbox item always could. The block's own day/time is the soft plan; `due` is the hard limit.
+- The deadline travels with the task: evening **rollover**, "carry over" and any move to another day only place it on a day up to and including `due` (before the due time on that day).
+  If no slot exists before it, the task goes to the inbox marked **AT RISK** (with its `due`) and the proposal says so, instead of silently landing after the deadline.
+- `validate` warns when a planned block sits after its deadline (`deadline`) and when today is its last possible day (`deadline-today`); both show first in Today.md's heads-up.
+- Coaching: a task that slips with a deadline within 3 days is raised after 2 slips (not 3), and the nudge names the deadline. Still observation + options only.
+- No vault changes and no new setting: it only acts on blocks that carry `due=`. Migration 10 just announces it.
+
 ## 9 - 2026-12-06 - Read your plan on your phone (opt-in git sync) and see the next days
 - **`Upcoming.md` / `scripts/lifeplan upcoming [--days N]`**: the next 7 days (config.md `upcoming_days`, 1-31; `upcoming: off` disables) in the style of Today.md: per day the shape
   (fixed / flexible / focus / rest / free), the fixed things and goal sessions in order, up to two wellbeing heads-ups, plus what is due in the window and at most one coaching line.

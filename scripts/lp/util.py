@@ -16,6 +16,20 @@ def parse_time(s):
     return h * 60 + mi
 
 
+def parse_due(s):
+    """'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM' -> (date, minutes or None); None when empty or malformed."""
+    import datetime as _dt
+    if not s:
+        return None
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?", str(s).strip())
+    if not m:
+        return None
+    try:
+        return _dt.date.fromisoformat(m.group(1)), (parse_time(m.group(2)) if m.group(2) else None)
+    except ValueError:
+        return None
+
+
 def parse_duration(v):
     """'60' -> (60, 60); '45-90' or '45..90' -> (45, 90). Raises ValueError."""
     if isinstance(v, int):

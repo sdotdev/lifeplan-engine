@@ -68,6 +68,13 @@ needed. A proposal is written to the note only after approval.
 Always ask for: sick days, cutting any block, deferring to another day, shifts over 30 min,
 rescheduling anything that involves other people, skipping an anchor.
 
+## 3b. Hard deadlines on blocks (`due=`)
+A block's day is the soft plan; `due=YYYY-MM-DD[ HH:MM]` on the block is the hard limit. "Do it today, but it must be done by Friday" is
+`- 10:00-11:00 | Renew passport | due=<Friday>` on today's note. Reschedule it freely (rollover, carry-over, "something came up") but only to a day
+up to and including `due` (before the due time on that day). If nothing fits before it, do NOT place it later: send it to the inbox as AT RISK,
+say so plainly, and offer to make room, split it, or let it slip (the user's call). On its last day it cannot be moved on:
+`validate` warns `deadline-today`; a planned block after its deadline is `deadline`. Never invent a `due` the user did not give.
+
 ## 4. If it can't fit
 Triggers: a block or new item has no slot before bedtime (or before its due time), or an overrun
 collides with another anchor. Never squeeze sleep; never move an anchor. Say plainly what has to

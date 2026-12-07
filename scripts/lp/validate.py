@@ -71,6 +71,15 @@ def validate_day(day, profile, previous=None):
         v = b.extra.get("energy")
         if v is not None and v not in ("high", "low"):
             err("field", f"'{b.title}': energy={v!r} must be high or low")
+        v = b.extra.get("due")
+        if v is not None and b.due is None:
+            err("field", f"'{b.title}': due={v!r} must be YYYY-MM-DD or YYYY-MM-DD HH:MM")
+        elif b.due is not None and b.status == "planned":
+            dd, dm = b.due
+            if day.date > dd or (day.date == dd and dm is not None and b.end > dm):
+                warn("deadline", f"'{b.title}' is planned after its hard deadline (due={v}): do it earlier or tell me it can slip")
+            elif day.date == dd:
+                warn("deadline-today", f"'{b.title}' has its last day today (due={v}): it cannot be moved to another day")
         v = b.extra.get("actual")
         if v is not None and b.actual is None:
             err("field", f"'{b.title}': actual={v!r} must look like 09:00-10:30")

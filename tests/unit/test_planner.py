@@ -72,3 +72,43 @@ class PlannerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeadlineTests(unittest.TestCase):
+    """Blocks with a hard `due=`: their day is soft, the deadline is not."""
+    NOW = parse_time("20:00")
+
+    def _rollover(self, due, day_lines=()):
+        v = vault("- 10:00-11:00 | Renew passport | tier=FLEXIBLE | status=planned | due=" + due, *day_lines)
+        return v, planner.replan(v, D, self.NOW, {"type": "rollover"})
+
+    def test_carry_over_keeps_due_and_stays_before_it(self):
+        v, res = self._rollover("2026-03-13")
+        self.assertEqual(len(res.deferred), 1)
+        title, d = res.deferred[0]
+        self.assertLessEqual(d, dt.date(2026, 3, 13))
+        blk = [b for b in res.days[d].blocks if b.title == "Renew passport" and b.status == "planned"][0]
+        self.assertEqual(blk.extra["due"], "2026-03-13")
+
+    def test_due_today_cannot_move_and_is_flagged_at_risk(self):
+        v, res = self._rollover("2026-03-11")
+        self.assertFalse(res.deferred)
+        self.assertEqual([i.title for i in res.inbox_add], ["Renew passport"])
+        self.assertEqual(res.inbox_add[0].kv["due"], "2026-03-11")
+        self.assertTrue(any("AT RISK" in a for a in res.attention))
+
+    def test_no_due_still_carries_freely(self):
+        v = vault("- 10:00-11:00 | Water plants | tier=FLEXIBLE | status=planned")
+        res = planner.replan(v, D, self.NOW, {"type": "rollover"})
+        self.assertEqual(len(res.deferred), 1)
+        self.assertFalse([a for a in res.attention if "AT RISK" in a])
+
+    def test_validate_flags_block_after_deadline_and_last_day(self):
+        from lp.validate import validate_day
+        v = vault("- 10:00-11:00 | Late | tier=FLEXIBLE | status=planned | due=2026-03-10",
+                  "- 12:00-13:00 | Last day | tier=FLEXIBLE | status=planned | due=2026-03-11",
+                  "- 14:00-15:00 | Bad | tier=FLEXIBLE | status=planned | due=soon")
+        codes = {(i.code, i.level) for i in validate_day(v.load_day(D), v.profile_for(D))}
+        self.assertIn(("deadline", "warn"), codes)
+        self.assertIn(("deadline-today", "warn"), codes)
+        self.assertIn(("field", "error"), codes)

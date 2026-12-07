@@ -46,6 +46,15 @@ class DeferredTests(unittest.TestCase):
         self.assertEqual([x for x in C.detect(vault(slipping(2)), TODAY) if x.pattern == "deferred"], [])
         self.assertEqual([x for x in C.detect(vault(slipping(4, done_after=True)), TODAY) if x.pattern == "deferred"], [])
 
+    def test_a_near_hard_deadline_raises_it_after_two_slips_and_names_it(self):
+        days = {TODAY - dt.timedelta(days=k): [blk("10:00", "11:00", "Write report", "work", status="moved", due="2026-04-01")] for k in (2, 1)}
+        (n,) = [x for x in C.detect(vault(days), TODAY) if x.pattern == "deferred"]
+        self.assertIn("hard deadline of Wed 01 Apr (in 2 days)", n.text)
+
+    def test_far_deadline_keeps_the_usual_three_slip_bar(self):
+        days = {TODAY - dt.timedelta(days=k): [blk("10:00", "11:00", "Write report", "work", status="moved", due="2026-06-01")] for k in (2, 1)}
+        self.assertEqual([x for x in C.detect(vault(days), TODAY) if x.pattern == "deferred"], [])
+
     def test_anchors_meals_and_goal_sessions_are_not_procrastination(self):
         days = {TODAY - dt.timedelta(days=k): [blk("12:00", "12:30", "Lunch", "meal", status="skipped"),
                                               blk("14:00", "15:00", "Class", "class", status="skipped", tier="ANCHOR")] for k in range(1, 5)}

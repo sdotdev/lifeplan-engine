@@ -14,7 +14,7 @@ STATUSES = ("planned", "done", "skipped", "moved")
 ACTIVE = ("planned", "done")  # statuses that occupy time
 FIELD_ORDER = ("tier", "travel_buffer", "status", "location", "category",
                "with", "actual", "note")
-BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part"}
+BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part", "due"}
 BLOCK_RE = re.compile(r"^- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
 # a child block: the same line, indented under its parent ("a block inside a block", e.g. classes inside school)
 CHILD_RE = re.compile(r"^([ \t]+)- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
@@ -44,6 +44,12 @@ class Block:
             return int(self.extra.get("priority", 3))
         except (TypeError, ValueError):
             return 3
+
+    @property
+    def due(self):
+        """Hard deadline `due=YYYY-MM-DD[ HH:MM]` as (date, minutes|None), or None. The block's own day is the soft plan."""
+        from .util import parse_due
+        return parse_due(self.extra.get("due"))
 
     @property
     def return_buffer(self):

@@ -100,6 +100,7 @@ Mark `[x]` when it has been placed on a day. Never delete lines. Optional fields
 | `priority` | 1 (most important) to 5; default 3. Decides what is cut first and what is scheduled first |
 | `energy` | `high` or `low`: placed in a matching window of the day when there is a choice |
 | `after` | title of an item that must finish first |
+| `due` (on a daily-note block too) | hard deadline; the block's day is only the plan, see replanning.md 3b |
 | `min_chunk` | smallest piece (minutes, default 30) a big item may be split into across days |
 | `location` | where; **omitted = anywhere** (`any`); `location=` (empty) means at home |
 
