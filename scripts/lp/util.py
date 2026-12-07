@@ -114,6 +114,8 @@ def parse_yaml(text):
             if not m:
                 continue
             key, val = m.group(1).strip(), m.group(2)
+            if val.startswith("#"):   # `key:   # comment` opens a block, it has no value
+                val = ""
             if val == "":
                 out[key] = None
                 cur = key

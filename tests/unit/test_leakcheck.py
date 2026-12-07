@@ -40,6 +40,12 @@ class LeakTests(unittest.TestCase):
         terms = leakcheck.denylist_from_profile(p)
         self.assertEqual(terms, {"real@person.org", "Acme Labs"})
 
+    def test_generic_places_ignored_and_comment_after_block_key(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "profile.md")
+        open(p, "w").write("---\ntravel_minutes:   # pairs\n  Home~School: 50\n  Home~Riverside Dojo: 10\n---\n")
+        self.assertEqual(leakcheck.denylist_from_profile(p), {"Riverside Dojo"})
+
     def test_engine_repo_is_clean(self):
         root = os.path.abspath(os.path.join(HERE, "..", ".."))
         self.assertEqual(leakcheck.scan(root), [])

@@ -14,6 +14,10 @@ ALLOWED_EMAILS = {"noreply@anthropic.com"}
 PERSONAL_KEYS = ("name", "full_name", "email", "phone", "address", "home_address", "work_address",
                  "employer", "school", "city", "partner", "location_home")
 
+# Ordinary place words identify nobody and occur all over the engine. Distinctive place names are still checked.
+GENERIC_PLACES = {"home", "school", "college", "university", "campus", "work", "office", "training", "gym",
+                  "church", "library", "shop", "shops", "town", "club", "class", "station", "park"}
+
 LEARNED = re.compile(r"\A---\s*\n(?:[^\n]*\n){0,4}?type:\s*(ledger|insights|learning-choices)\s*\n")
 LEARNED_OK = ("tests" + os.sep, "vault-example" + os.sep)   # fictional fixtures only
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
@@ -46,7 +50,7 @@ def denylist_from_profile(profile_path):
         if k == "travel_minutes" and isinstance(v, dict):
             for kk in v:
                 for part in kk.split("~"):
-                    if part.lower() not in ("home",):
+                    if part.strip().lower() not in GENERIC_PLACES:
                         add(part)
     return terms
 
