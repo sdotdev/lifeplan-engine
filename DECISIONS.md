@@ -297,3 +297,9 @@ It shows only the skeleton (fixed things and goal time) rather than every block,
 and get no wellbeing heads-ups (they are forecasts, not plans). It is refreshed wherever Today.md is, independent of `dashboard: off`. Nothing is stored; the coaching ladder is only peeked at, as in Today.md.
 Rejected: one long note per week (too long to scan on a phone), listing every block (duplicates the calendar), warning on routine-generated days (noise about days that will change).
 
+
+## 2026-12-20: Reset after a slip (`reset`, `min=`, `must=`)
+**What:** a `reset` event, plus optional block fields `min=` (shortest worthwhile length) and `must=yes`.
+**Why:** a user dropped whole days whenever one block slipped. Research on the what-the-hell effect (a small lapse is read as failure, so the rest of the plan is abandoned) and on if-then plans points the same way: make recovery one step, and make it neutral. The existing re-plan needed the user to explain what happened.
+**How:** slipped blocks reuse the existing placement (`solve_day`, including its `min_duration` shortening), so no invariant, auto-apply limit or guardrail changed. Meals and rest are never re-placed.
+**Alternatives not taken:** auto-detecting a slip with no user input (needs a watcher deciding for the user); a streak or score (pressure is the opposite of the aim).

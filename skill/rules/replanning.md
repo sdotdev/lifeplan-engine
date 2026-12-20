@@ -105,6 +105,13 @@ rules), not something to silently drop.
 `pause` (stopped part-way, or interrupted): mark the running block `done` with `actual` ending now, and schedule the
 remainder as a new item "<Title> (rest)" by the normal placement order.
 
+## 5d. Reset (a slip is not a failure)
+`reset` ("I'm behind", "reset the rest of today", "start over"): a planned, non-anchor block that was due before now and never started or logged
+has slipped. Meals, breaks and rest are ignored. Each slipped block is put back into the rest of today from now by the normal placement order
+(blocks with `must=yes` first). If the full length no longer fits, `min=N` is used. Originals become `skipped` with the note "slipped; re-planned from now".
+The first reply says what the rest of today looks like now, never a list of what was missed. Cuts, shifts over 30 minutes and anchors follow section 3 unchanged.
+If nothing slipped, change nothing and say so.
+
 ## 5c. Scheduling the inbox against deadlines
 `lifeplan.py schedule` places open inbox items earliest-due first (then priority), each whole on the first day it fits,
 or split into chunks of at least `min_chunk` over several days when no single day has room. `after=` items wait for their

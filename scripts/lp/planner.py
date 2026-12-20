@@ -410,6 +410,7 @@ def replan(vault, date, now, event):
       free_time from, to           (fill with inbox items)
       cancel   block [, fill]
       sick     [from, days]
+      reset    (stuff slipped: put unstarted past-due blocks back into the rest of today from now)
       rollover (evening shutdown: carry unfinished blocks to the next days)
       unclear  (needs one clarifying question)
     """
@@ -514,6 +515,13 @@ def replan(vault, date, now, event):
         return _sick(vault, work, res, date, now, event)
     elif typ == "rollover":
         return _rollover(vault, work, res, date, now)
+    elif typ == "reset":
+        new_items, cause = _reset_items(day, now, res)
+        if not new_items:
+            res.kind = "nochange"
+            res.auto_apply = True
+            res.summary = "Nothing has slipped, so nothing to reset. The rest of today stands as planned."
+            return res
     else:
         return _clarify(res, f"I don't know how to handle event type {typ!r}.")
 
@@ -548,6 +556,38 @@ def replan(vault, date, now, event):
                                         [f for f in fx if isinstance(f, dict)],
                                         [f for f in fx if isinstance(f, Block)], cause)
     return _finish_success(vault, work, res, date, now, day, sol, cause, spilled_new)
+
+
+SLIP_SKIP_CATEGORIES = {"meal", "lunch", "break", "rest", "downtime", "walk"}
+
+
+def _reset_items(day, now, res):
+    """`reset`: 'start the rest of today from now'. A planned block that was due before now and was never started or logged
+    has slipped. It is not failed or cut: it goes back into the rest of today as a new item from now on (at its `min=`
+    length if the full length no longer fits), and the original is marked skipped with a neutral note. Meals and rest
+    are not re-placed. Anchors, running and finished blocks are untouched."""
+    items = []
+    slipped = [b for b in day.blocks if b.status == "planned" and b.tier != "ANCHOR" and not b.actual
+               and b.end <= now and b.category not in SLIP_SKIP_CATEGORIES]
+    slipped.sort(key=lambda b: (b.extra.get("must") != "yes", b.start))
+    for b in slipped:
+        item = block_to_item(b)
+        item["note"] = "re-planned from now"
+        item["earliest"] = now
+        try:
+            lo = int(b.extra.get("min", 0) or 0)
+        except (TypeError, ValueError):
+            lo = 0
+        if 0 < lo < b.duration:
+            item["min_duration"] = lo
+        for k in ("priority", "energy", "must", "min"):
+            if b.extra.get(k):
+                item[k] = b.extra[k]
+        items.append(item)
+        b.status = "skipped"
+        b.extra["note"] = "slipped; re-planned from now"
+        res.changes.append(f"{fmt_time(now)} '{b.title}' did not start; put back into the rest of today.")
+    return items, f"reset from {fmt_time(now)}"
 
 
 def _clarify(res, q):
@@ -1227,6 +1267,8 @@ def interpret(message, now=None, blocks=()):
     if mm and now is not None:
         n = int(mm.group(1)) * (60 if mm.group(2).startswith("h") else 1)
         return {"type": "free_time", "to": fmt_time(parse_time(now) + n) if isinstance(now, str) else fmt_time(now + n)}
+    if re.search(r"\b(reset|start over|start again|fresh start|behind)\b", low) and not re.search(r"\d+\s*(min|mins|minutes)", low):
+        return {"type": "reset"}
     mm = re.search(r"(?:i )?need to (.+?)\s+(?:for\s+)?(\d+)\s*(min|mins|minutes|hour|hours|h)\b", low)
     if mm:
         n = int(mm.group(2)) * (60 if mm.group(3).startswith("h") else 1)
