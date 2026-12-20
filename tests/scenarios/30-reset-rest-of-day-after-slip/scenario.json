@@ -1,0 +1,28 @@
+{
+  "name": "30-reset-rest-of-day-after-slip",
+  "description": "Lunch ran 40 min over and the study block never started. One 'reset from now' puts the slipped block back into the rest of today by the usual least-disturbance rule (here after Reading, nothing else moves), applies automatically, and reports nothing as missed.",
+  "kind": "replan",
+  "date": "2026-03-11",
+  "steps": [
+    {
+      "now": "14:05",
+      "message": "reset the rest of today from now",
+      "event": {
+        "type": "reset"
+      },
+      "expect": {
+        "kind": "plan",
+        "auto_apply": true,
+        "fits": true,
+        "moved": {},
+        "dropped": []
+      }
+    }
+  ],
+  "final": {
+    "blocks": {
+      "Reading": "14:30-15:30",
+      "Gym": "19:00-20:00"
+    }
+  }
+}

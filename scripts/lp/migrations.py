@@ -16,7 +16,7 @@ import sys
 
 from .util import split_frontmatter
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WRAPPER_TEMPLATE = os.path.join(ROOT, "templates", "vault", "lifeplan")
 # sha256 of every wrapper this engine has ever shipped to vaults (safe to replace automatically)
@@ -246,6 +246,13 @@ def _m10(c):
             "a block planned after its deadline is flagged, and a task that keeps slipping toward its deadline is raised sooner. Nothing changes unless you add `due=`."]
 
 
+def _m11(c):
+    """`reset` event and `min=` / `must=` on blocks. Nothing to change in the vault: they only act where used."""
+    return ["New: say \"reset the rest of today\" (or \"I'm behind\") and a block that was due but never started goes back into the rest of today from now, "
+            "with no failure marked and no approval needed when the shifts are small. A block can carry `min=20` (the shortest version worth doing, used when the full length no longer fits) "
+            "and `must=yes` (re-placed first). Nothing changes unless you use them."]
+
+
 MIGRATIONS = {
     2: ("Rich recurrence and travel both ways", _m2),
     3: ("Goals, week planning and the Obsidian calendar", _m3),
@@ -256,6 +263,7 @@ MIGRATIONS = {
     8: ("Learning and coaching", _m8),
     9: ("Phone sync over git", _m9),
     10: ("Hard deadlines on blocks", _m10),
+    11: ("Reset the rest of today; minimum versions", _m11),
 }
 
 

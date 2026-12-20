@@ -14,7 +14,7 @@ STATUSES = ("planned", "done", "skipped", "moved")
 ACTIVE = ("planned", "done")  # statuses that occupy time
 FIELD_ORDER = ("tier", "travel_buffer", "status", "location", "category",
                "with", "actual", "note")
-BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part", "due"}
+BLOCK_KEYS = set(FIELD_ORDER) | {"priority", "energy", "after", "prep", "buffer_after", "return_buffer", "min_chunk", "part", "due", "min", "must"}
 BLOCK_RE = re.compile(r"^- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")
 # a child block: the same line, indented under its parent ("a block inside a block", e.g. classes inside school)
 CHILD_RE = re.compile(r"^([ \t]+)- (\d{1,2}:\d{2})-(\d{1,2}:\d{2}) \| (.*)$")

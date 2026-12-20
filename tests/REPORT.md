@@ -4,8 +4,8 @@
 
 | suite | result |
 |---|---|
-| unit tests | 365/365 passed |
-| scenarios | 29/29 passed (267 assertions) |
+| unit tests | 366/366 passed |
+| scenarios | 30/30 passed (277 assertions) |
 | leak-check on this repo | clean |
 | vault-example validator | 7/7 notes valid; commitments lint clean |
 
@@ -304,4 +304,12 @@ A task slipped to another day four days running and was never done. With coachin
 - question: 'Write report' keeps slipping. What is the smallest first step, or should it come off the list?
 
 6/6 assertions
+
+### PASS 30-reset-rest-of-day-after-slip
+
+Lunch ran 40 min over and the study block never started. One 'reset from now' puts the slipped block back into the rest of today by the usual least-disturbance rule (here after Reading, nothing else moves), applies automatically, and reports nothing as missed.
+
+- _step 1 [14:05] "reset the rest of today from now" -> reset from 14:05: added item. Applied automatically._
+
+10/10 assertions
 

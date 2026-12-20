@@ -5,6 +5,13 @@ to tell you what is new since your vault's version and runs the migrations for e
 **Rule for contributors (AGENTS.md):** any change that needs something in a vault (a new file, field, default, setting or wrapper change)
 adds a migration in `scripts/lp/migrations.py`, bumps `SCHEMA_VERSION`, and adds a section here.
 
+## 11 - 2026-12-20 - One slip no longer sinks the day: `reset`, `min=`, `must=`
+Why: a real vault stopped following its plan whenever one block slipped (the "what-the-hell effect": a small lapse read as failure, so the rest of the day is abandoned). The re-plan existed but you had to explain what happened.
+- **`reset` event** (`replan --event '{"type":"reset"}'`; "reset the rest of today", "I'm behind", "start over"): every planned, non-anchor block that was due before now and never started or logged goes back into the rest of today from now, by the normal least-disturbance placement. Meals and rest are not re-placed. The originals are marked `skipped` with the neutral note "slipped; re-planned from now". The usual approval rules apply (shifts over 30 min, cuts, anchors).
+- **`min=N`** on a block: the shortest version worth doing. Used when the full length no longer fits after a reset.
+- **`must=yes`** on a block: re-placed before other slipped blocks.
+- Rules: `skill/rules/replanning.md` section 5d. Scenario 30 pins it. Migration 11 only announces it.
+
 ## 10 - 2026-12-07 - Hard deadlines on blocks: do it today, but never later than `due`
 - A block in a daily note takes `due=YYYY-MM-DD` or `due=YYYY-MM-DD HH:MM`, like an inbox item always could. The block's own day/time is the soft plan; `due` is the hard limit.
 - The deadline travels with the task: evening **rollover**, "carry over" and any move to another day only place it on a day up to and including `due` (before the due time on that day).
